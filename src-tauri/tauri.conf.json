@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Indexa",
+  "productName": "临床医学知识智能检索与辅助问答系统",
   "version": "0.0.0",
   "identifier": "dev.indexa.desktop",
   "build": {
@@ -9,7 +9,7 @@
   "app": {
     "windows": [
       {
-        "title": "Indexa",
+        "title": "临床医学知识智能检索与辅助问答系统",
         "width": 1200,
         "height": 800,
         "minWidth": 900,
