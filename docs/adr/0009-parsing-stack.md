@@ -1,119 +1,98 @@
-# ADR-009: Parsing Stack for MVP-0
+# ADR-009: MVP-0 的解析技术栈
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issues:** [#5](https://github.com/BerryUIKI/Indexa/issues/5), [#12](https://github.com/BerryUIKI/Indexa/issues/12)
-- **Related:** [S1 spike](../spikes/s1-parsing/README.md)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#5](https://github.com/BerryUIKI/Indexa/issues/5)、
+  [#12](https://github.com/BerryUIKI/Indexa/issues/12)
+- **相关：** [S1 spike](../spikes/s1-parsing/README.md)
 
-## Context
+## 背景
 
-MVP-0 ingests text-based PDF, Markdown, and plain text. MVP-1 adds Office formats
-and URLs. Two parsing approaches were evaluated in S1 on a 100-document synthetic
-corpus with known ground truth:
+MVP-0 摄取基于文本的 PDF、Markdown 和纯文本。MVP-1 增加 Office 格式与 URL。
+S1 在 100 篇带有已知真值的合成语料上评估了两种解析方案：
 
-- **Specialized parsers:** `pdfplumber`, `python-docx`, `openpyxl`, `python-pptx`.
-- **Docling:** the default `DocumentConverter` pipeline with layout and table
-  models.
+- **专用解析器：** `pdfplumber`、`python-docx`、`openpyxl`、`python-pptx`。
+- **Docling：** 带布局与表格模型的默认 `DocumentConverter` 流水线。
 
-Both stacks extracted the synthetic corpus with 100% text and table recall. The
-difference was cost:
+两种技术栈在合成语料上的文本与表格召回率均为 100%。差异在于成本：
 
-| Metric | Specialized | Docling |
+| 指标 | 专用解析器 | Docling |
 |---|---|---|
-| Install footprint | 97 MB | ~2.1 GB (1.5 GB venv + 598 MB models) |
-| PDF | 24 ms/page | 5,631 ms/page |
-| Peak RSS | 91 MB | 1,119 MB |
-| First document | 0.02 s | 122 s |
+| 安装占用 | 97 MB | ~2.1 GB（1.5 GB venv + 598 MB 模型） |
+| PDF | 24 ms/页 | 5,631 ms/页 |
+| 峰值 RSS | 91 MB | 1,119 MB |
+| 首篇文档 | 0.02 s | 122 s |
 
-The synthetic corpus is simple: born-digital, single-column, ASCII, no merged
-cells, no scans. It does not demonstrate Docling's advantage on complex layouts,
-and it does not excuse its cost for MVP-0.
+合成语料很简单：原生数字文档、单栏、ASCII、无合并单元格、无扫描件。它既不能证明
+Docling 在复杂版面上的优势，也不能为它在 MVP-0 中的成本开脱。
 
-## Decision
+## 决策
 
-1. **MVP-0 uses specialized parsers:**
-   - PDF: `pdfplumber` for text and simple tables.
-   - DOCX: `python-docx`.
-   - XLSX: `openpyxl`.
-   - PPTX: `python-pptx`.
-   - Markdown and plain text: direct read.
-2. **Docling is not bundled in the MVP-0 installer.** It exceeds the install and
-   latency budgets and has no measured quality advantage on the MVP-0 corpus.
-3. **A `DocumentParser` interface is defined**, with a format-detection router.
-   Docling can be added later as an optional, on-demand high-fidelity parser
-   without changing the ingestion pipeline.
-4. **LlamaIndex is not adopted as the parsing or orchestration core for MVP-0.**
-   Direct parsing plus Qdrant keeps span-level citations under our control and
-   avoids an additional dependency. If LlamaIndex is considered later for
-   connectors or evaluation, spike S1b must run first.
-5. **Complex tables and OCR are out of MVP-0 scope.** They are an MVP-1 topic and
-   require a real-world corpus before Docling or an OCR engine is adopted.
+1. **MVP-0 使用专用解析器：**
+   - PDF：`pdfplumber` 处理文本与简单表格。
+   - DOCX：`python-docx`。
+   - XLSX：`openpyxl`。
+   - PPTX：`python-pptx`。
+   - Markdown 与纯文本：直接读取。
+2. **MVP-0 安装包不包含 Docling。** 它超出安装与延迟预算，且在 MVP-0 语料上没有被
+   测量到质量优势。
+3. **定义 `DocumentParser` 接口**，并配有格式检测路由。Docling 以后可以作为可选的、
+   按需启用的高保真解析器加入，而无需改动摄取流水线。
+4. **MVP-0 不采用 LlamaIndex 作为解析或编排核心。** 直接解析加 Qdrant 让 span 级
+   引用保持在我们控制之下，并避免一个额外依赖。如果以后为连接器或评测考虑
+   LlamaIndex，必须先运行 spike S1b。
+5. **复杂表格与 OCR 不在 MVP-0 范围内。** 它们属于 MVP-1 议题，需要真实世界语料后
+   再决定是否采用 Docling 或 OCR 引擎。
 
-## Rationale
+## 理由
 
-- MVP-0 must prove the ingestion-to-citation loop; parser cost directly affects
-  import throughput and installer size.
-- Specialized parsers are 200x faster on PDF pages and use about 2% of the disk
-  and 8% of the memory in this test.
-- The quality comparison is a tie on the synthetic corpus; choosing the cheaper
-  stack does not trade away measured quality.
-- Docling's advantage is layout and OCR, which the MVP-0 scope does not require
-  and which the current corpus cannot evaluate.
-- A parser interface preserves the option to add Docling without reworking
-  ingestion, chunking, or citation anchors.
+- MVP-0 必须证明从摄取到引用的闭环；解析器成本直接影响导入吞吐与安装包大小。
+- 在本次测试中，专用解析器的 PDF 页面处理速度快 200 倍，磁盘占用约为 2%，内存约为 8%。
+- 在合成语料上质量比较是平局；选择更便宜的技术栈并没有牺牲已测量的质量。
+- Docling 的优势在版面与 OCR，而 MVP-0 范围不需要这些，当前语料也无法评估这些。
+- 解析器接口保留了以后添加 Docling 而不重做摄取、分块或引用锚点的余地。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**Docling as the default parser.** Rejected for MVP-0 because of the 2.1 GB
-footprint, 5.6 s/page PDF cost, 122 s cold start, and the absence of a measured
-quality benefit on the MVP-0 corpus. Revisit with a real-world layout-heavy
-corpus in MVP-1.
+**把 Docling 作为默认解析器。** MVP-0 阶段否决，原因是 2.1 GB 占用、每页 5.6 秒的
+PDF 成本、122 秒冷启动，以及在 MVP-0 语料上没有被测量到的质量收益。等 MVP-1 有真实
+世界、版面复杂的语料时再重新审视。
 
-**Docling plus specialized parsers in the base installer.** Rejected for MVP-0:
-the installer would carry the full cost even though most documents do not need
-it.
+**基础安装包同时包含 Docling 与专用解析器。** MVP-0 阶段否决：即使大多数文档不需要，
+安装包也要承担全部成本。
 
-**LlamaIndex for ingestion and parsing orchestration.** Rejected for MVP-0:
-it adds a dependency and abstraction layer without a required capability, and it
-can obscure the `chunk → span` mapping that citation anchors depend on. S1b is
-deferred.
+**用 LlamaIndex 做摄取与解析编排。** MVP-0 阶段否决：它增加了一个依赖与抽象层，却
+没有带来必需能力，而且可能掩盖引用锚点所依赖的 `chunk → span` 映射。S1b 延后。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- The MVP-0 installer stays small and fast.
-- Import throughput is dominated by embedding and indexing, not parsing.
-- The ingestion pipeline keeps direct control of text, offsets, page maps, and
-  tables, which supports ADR-006 citation anchors.
-- A parser interface allows a later high-fidelity path.
+- MVP-0 安装包保持小而快。
+- 导入吞吐由嵌入与索引主导，而不是解析。
+- 摄取流水线直接控制文本、偏移、页码映射与表格，支撑 ADR-006 的引用锚点。
+- 解析器接口为以后的高保真路径留出空间。
 
-### Negative
+### 负面
 
-- Complex PDFs, merged tables, and scans will parse poorly or fail in MVP-0.
-- Docling's quality on real-world layouts remains unmeasured.
-- A future Docling integration must handle model download, licensing, packaging,
-  and process isolation.
+- 复杂 PDF、合并表格与扫描件在 MVP-0 中解析效果差或会失败。
+- Docling 在真实版面质量上仍未被测量。
+- 未来集成 Docling 时必须处理模型下载、许可证、打包与进程隔离。
 
-## Verification
+## 验证
 
-- S1 measured 100% text and table recall for both stacks on the synthetic
-  corpus.
-- Specialized parsers met the ≤2 s/page budget (24 ms/page); Docling did not
-  (5,631 ms/page).
-- Docling exceeded the ≤1.5 GB install budget (~2.1 GB).
+- S1 在合成语料上测得两种技术栈的文本与表格召回率均为 100%。
+- 专用解析器满足 ≤2 s/页的预算（24 ms/页）；Docling 不满足（5,631 ms/页）。
+- Docling 超出 ≤1.5 GB 的安装预算（~2.1 GB）。
 
-## Open questions
+## 未决问题
 
-1. Which real-world PDF corpus should be used for the MVP-1 parsing spike?
-2. Is OCR required in MVP-1, or can scanned PDFs be explicitly unsupported?
-3. Should Docling run in-process or in a separate worker process to contain its
-   memory footprint?
-4. How should models be distributed: bundled, downloaded on first use, or
-   provided by the user?
+1. MVP-1 解析 spike 应使用哪个真实世界 PDF 语料？
+2. MVP-1 是否需要 OCR，还是可以明确声明不支持扫描版 PDF？
+3. Docling 应在进程内运行，还是放在独立的 worker 进程中以限制其内存占用？
+4. 模型应如何分发：随包附带、首次使用时下载，还是由用户提供？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01, following S1 results and the product owner's direction to
-continue the G2 sequence. This decision is binding for MVP-0; any change requires
-a superseding ADR.
+在 S1 结果以及产品负责人继续 G2 序列的指示之下，于 2026-12-01 接受。本决策对 MVP-0
+具有约束力；任何修改都需要新的取代 ADR。

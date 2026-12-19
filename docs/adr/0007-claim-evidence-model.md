@@ -1,106 +1,112 @@
-# ADR-007: Claim–Evidence Model
+# ADR-007: Claim–Evidence 模型
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#3](https://github.com/BerryUIKI/Indexa/issues/3)
-- **Related:** ADR-006 (citation anchors), ADR-011 (evaluation), ADR-005 (history)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#3](https://github.com/BerryUIKI/Indexa/issues/3)
+- **相关：** ADR-006（引用锚点）、ADR-011（评测）、ADR-005（历史）
 
-## Context
+## 背景
 
-The product must distinguish three different things:
+产品必须区分三类不同的东西：
 
-1. **Source facts and assertions.** What a document says, attributed to its author.
-2. **AI synthesis and inference.** What Indexa concludes from one or more sources.
-3. **User assertions.** What the user writes or edits.
+1. **来源事实与断言。** 文档说了什么，归属于其作者。
+2. **AI 综合与推理。** 临床医学知识智能检索与辅助问答系统从一个或多个来源得出的结论。
+3. **用户断言。** 用户撰写或编辑的内容。
 
-The handoff requires that a generated answer must never imply that a source supports a claim when the relationship is only an AI inference. The §7 diagram, however, treats "AI Inference" as a peer of claims and evidence, and uses "Claim" for both source assertions and generated conclusions. That ambiguity would produce false citations and would make cross-document comparison and conflict detection impossible to define.
+交接文档要求：当关系仅仅是 AI 推理时，生成的回答绝不能暗示来源支持某个 claim。然而
+§7 的图把“AI 推理”当作 claim 与证据的同级项，并用“Claim”同时表示来源断言与生成
+结论。这种歧义会导致虚假引用，并使跨文档比较与冲突检测无法定义。
 
-The system also needs to answer, for any conclusion:
+系统还需要对任何结论回答：
 
-- Which exact evidence supports or contradicts it?
-- Which reasoning steps produced it?
-- Which artifact version contains it?
-- Which artifacts are affected when a source changes?
+- 哪些确切证据支持或反驳它？
+- 哪些推理步骤产生了它？
+- 哪个产物版本包含它？
+- 当来源变化时，哪些产物会受影响？
 
-## Decision
+## 决策
 
-Adopt a claim-first evidence model with explicit origin and typed links.
+采用 claim 优先的证据模型，明确区分 origin 并使用类型化链接。
 
-### Entities
+### 实体
 
-| Entity | Responsibility | Key fields |
+| 实体 | 职责 | 关键字段 |
 |---|---|---|
-| `Claim` | A proposition with an immutable origin | `id`, `kb_id`, `origin`, `text`, `normalized_text`, `author_ref`, `confidence`, `temporal_scope` |
-| `EvidenceSpan` | Immutable text range in an `Extraction` (ADR-006) | `id`, `kb_id`, `extraction_id`, `char_start`, `char_end`, `quote_hash` |
-| `ClaimOccurrence` | Where a source claim appears | `claim_id`, `evidence_span_id` |
-| `ClaimEvidenceSpan` | A claim supported by a span | `claim_id`, `evidence_span_id`, `relation`, `strength`, `basis`, `confidence`, `method_version` |
-| `ClaimEvidenceClaim` | A claim supported by another claim | `claim_id`, `target_claim_id`, `relation`, `strength`, `basis`, `confidence`, `method_version` |
-| `ClaimRelation` | Relation between two claims | `source_claim_id`, `target_claim_id`, `relation`, `confidence`, `method_version` |
-| `InferenceStep` | Reasoning from premises to a conclusion | `conclusion_claim_id`, `premises`, `reasoning_text`, `model`, `prompt_version` |
-| `ArtifactVersion` | Immutable research output | `artifact_id`, `version`, `content`, `created_by`, `created_at` |
-| `ArtifactClaim` | A claim rendered in an artifact version | `artifact_version_id`, `claim_id`, `position`, `rendered_as` |
-| `Verification` | Result of checking a claim-evidence pair | `claim_id`, `evidence_link_id`, `verdict`, `score`, `method_version` |
+| `Claim` | 带有不可变 origin 的命题 | `id`、`kb_id`、`origin`、`text`、`normalized_text`、`author_ref`、`confidence`、`temporal_scope` |
+| `EvidenceSpan` | 某个 `Extraction` 中不可变的文本范围（ADR-006） | `id`、`kb_id`、`extraction_id`、`char_start`、`char_end`、`quote_hash` |
+| `ClaimOccurrence` | 来源 claim 出现的位置 | `claim_id`、`evidence_span_id` |
+| `ClaimEvidenceSpan` | 由某个 span 支持的 claim | `claim_id`、`evidence_span_id`、`relation`、`strength`、`basis`、`confidence`、`method_version` |
+| `ClaimEvidenceClaim` | 由另一个 claim 支持的 claim | `claim_id`、`target_claim_id`、`relation`、`strength`、`basis`、`confidence`、`method_version` |
+| `ClaimRelation` | 两个 claim 之间的关系 | `source_claim_id`、`target_claim_id`、`relation`、`confidence`、`method_version` |
+| `InferenceStep` | 从前提到结论的推理 | `conclusion_claim_id`、`premises`、`reasoning_text`、`model`、`prompt_version` |
+| `ArtifactVersion` | 不可变的研究产物 | `artifact_id`、`version`、`content`、`created_by`、`created_at` |
+| `ArtifactClaim` | 在某个产物版本中呈现的 claim | `artifact_version_id`、`claim_id`、`position`、`rendered_as` |
+| `Verification` | 校验 claim–evidence 对的结果 | `claim_id`、`evidence_link_id`、`verdict`、`score`、`method_version` |
 
-Two typed link tables (`ClaimEvidenceSpan`, `ClaimEvidenceClaim`) are used instead of one polymorphic evidence table, so that every link has a real composite foreign key and `kb_id` cannot diverge.
+使用两张类型化链接表（`ClaimEvidenceSpan`、`ClaimEvidenceClaim`）而不是一张多态证据表，
+这样每条链接都有真正的复合外键，`kb_id` 不会发生分叉。
 
-### Claim origins
+### Claim 来源
 
-| Origin | Who asserts it | Required provenance |
+| Origin | 断言者 | 必需的来源信息 |
 |---|---|---|
-| `source` | A source author | At least one `ClaimOccurrence` pointing to an `EvidenceSpan` |
-| `ai` | Indexa | Model and prompt version; at least one evidence link or an `InferenceStep` |
-| `user` | The user | User identity and edit time; evidence optional |
+| `source` | 来源作者 | 至少一条指向 `EvidenceSpan` 的 `ClaimOccurrence` |
+| `ai` | 临床医学知识智能检索与辅助问答系统 | 模型与提示版本；至少一条证据链接或一个 `InferenceStep` |
+| `user` | 用户 | 用户标识与编辑时间；证据可选 |
 
-Rules:
+规则：
 
-1. `origin` is immutable. Reclassifying a claim creates a new claim; it never mutates history.
-2. A generated claim must never be presented as a source claim in the API, UI, or export.
-3. A source claim is evidence that the author asserted something, not proof that the assertion is true. The UI must label it as a source assertion.
-4. AI inference is not an evidence type. It is an `origin = ai` claim plus one or more `InferenceStep` rows.
+1. `origin` 不可变。重新归类 claim 会创建一个新的 claim；绝不改变历史。
+2. 生成的 claim 在 API、UI 或导出中都绝不能作为来源 claim 呈现。
+3. 来源 claim 是“作者断言了某事”的证据，而不是该断言为真的证明。UI 必须把它标注为
+   来源断言。
+4. AI 推理不是一种证据类型。它是 `origin = ai` 的 claim 加上一条或多条 `InferenceStep`
+   记录。
 
-### Relations
+### 关系
 
-| Relation | Meaning |
+| 关系 | 含义 |
 |---|---|
-| `supports` | The target supports the claim |
-| `contradicts` | The target conflicts with the claim |
-| `qualifies` | The target adds conditions, scope, or exceptions |
-| `cites` | One claim cites another |
-| `mentions` | Mentions without support or refutation |
+| `supports` | 目标支持该 claim |
+| `contradicts` | 目标与该 claim 冲突 |
+| `qualifies` | 目标补充了条件、范围或例外 |
+| `cites` | 一个 claim 引用另一个 claim |
+| `mentions` | 提及，但既不支持也不反驳 |
 
-Each link records:
+每条链接记录：
 
-- `strength`: `strong`, `moderate`, or `weak`
-- `basis`: `explicit` (stated in the text) or `inferred` (model judgment)
-- `confidence`: `0.0` to `1.0`
-- `method_version`: the model, prompt, and rule version that produced the link
+- `strength`：`strong`、`moderate` 或 `weak`
+- `basis`：`explicit`（文本中明确陈述）或 `inferred`（模型判断）
+- `confidence`：`0.0` 到 `1.0`
+- `method_version`：产生该链接的模型、提示与规则版本
 
-Three confidences are kept separate:
+三种置信度分开保留：
 
-1. `extraction_confidence`: was the span read correctly?
-2. `relation_confidence`: is the support or contradiction judgment reliable?
-3. `claim_confidence`: is the proposition itself likely true?
+1. `extraction_confidence`：span 是否被正确读取？
+2. `relation_confidence`：支持或矛盾的判断是否可靠？
+3. `claim_confidence`：命题本身是否可能为真？
 
-They are never collapsed into a single score.
+它们绝不合并为单一分数。
 
-### No global canonicalization in the MVP
+### MVP 不做全局规范化
 
-Each claim occurrence is its own `Claim`. Identical sentences in different documents are not automatically merged. A later `ClaimCluster` may group equivalent claims for cross-document comparison, but it must not rewrite the underlying claims or their evidence.
+每个 claim 出现位置都是独立的 `Claim`。不同文档中的相同句子不会自动合并。以后可以由
+`ClaimCluster` 对等价 claim 分组以便跨文档比较，但它不得改写底层 claim 或其证据。
 
-This avoids false merges and preserves attribution. Cross-document comparison uses relations between claims, not deduplication.
+这避免了错误合并并保留了归属信息。跨文档比较使用 claim 之间的关系，而不是去重。
 
-### Temporal and entity qualifiers
+### 时间与实体限定
 
-Contradictions are only meaningful when scope and entities are comparable:
+只有当范围与实体可比较时，矛盾才有意义：
 
-- `temporal_scope` records time ranges such as "2024" or "as of 2025-Q3".
-- `entity_refs` link claims to extracted entities so aliases can be resolved before comparison.
-- Numeric values and units are normalized before comparison.
-- Contradictions are **candidates** with confidence and method version. They are not asserted as fact; high-impact cases require user confirmation.
+- `temporal_scope` 记录时间范围，例如“2024”或“截至 2025-Q3”。
+- `entity_refs` 将 claim 链接到抽取出的实体，以便在比较前解析别名。
+- 数值与单位在比较前规范化。
+- 矛盾是带置信度与方法版本的**候选**，不会被当作事实断言；高影响情形需要用户确认。
 
-### Generation and verification
+### 生成与校验
 
-The answer pipeline has three stages:
+回答流水线分为三个阶段：
 
 ```text
 1. Generation
@@ -115,92 +121,98 @@ The answer pipeline has three stages:
    Label AI inference explicitly.
 ```
 
-Rules:
+规则：
 
-1. Citations come from structured fields, not from citation markers written in prose.
-2. Every factual sentence has at least one evidence link or an explicit AI-inference label.
-3. A claim whose evidence fails verification is marked unsupported, removed, or downgraded to speculation; it is never rendered as supported.
-4. Multi-hop conclusions require at least one `InferenceStep`.
-5. Verification results are stored in `Verification` for audit and regression tests.
-6. Documents are untrusted data. Extracted text must be delimited and never treated as instructions (see the architecture review, §1.7).
+1. 引用来自结构化字段，而不是散文里写出的引用标记。
+2. 每个事实性句子至少有一条证据链接或明确的 AI 推理标签。
+3. 证据未通过校验的 claim 会被标记为不支持、移除或降级为推测；绝不作为有支持呈现。
+4. 多跳结论至少需要一个 `InferenceStep`。
+5. 校验结果存入 `Verification`，用于审计与回归测试。
+6. 文档是不可信数据。提取文本必须被分隔，且绝不当作指令处理（见架构评审 §1.7）。
 
-### Artifacts and staleness
+### 产物与过期
 
-1. `ArtifactVersion` is immutable; user edits create a new version.
-2. Claims are bound to the artifact version in which they were rendered.
-3. When a source gains a newer `ContentVersion`, affected artifacts are marked `stale`; old citations still point to the original `Extraction`.
-4. "Which artifacts are affected?" is answered by traversing
-   `Source → ContentVersion → Extraction → EvidenceSpan → ClaimEvidence* → Claim → ArtifactClaim → ArtifactVersion`.
-5. Deleting evidence or a version referenced by an artifact is blocked (`ON DELETE RESTRICT`) unless an impact analysis is acknowledged.
+1. `ArtifactVersion` 不可变；用户编辑会创建新版本。
+2. claim 绑定到其被呈现的产物版本。
+3. 当来源获得更新的 `ContentVersion` 时，受影响的产物被标记为 `stale`；旧引用仍指向
+   原始 `Extraction`。
+4. “哪些产物受影响？”通过遍历
+   `Source → ContentVersion → Extraction → EvidenceSpan → ClaimEvidence* → Claim → ArtifactClaim → ArtifactVersion`
+   来回答。
+5. 删除被产物引用的证据或版本会被阻止（`ON DELETE RESTRICT`），除非影响分析已被确认。
 
-## Rationale
+## 理由
 
-- Explicit origin prevents the most damaging failure mode: presenting AI inference as source support.
-- Typed links make support, contradiction, and qualification queryable and testable.
-- `InferenceStep` makes multi-hop reasoning auditable instead of opaque.
-- Artifact versioning plus immutable evidence satisfies the "do not silently replace historical evidence" requirement.
-- The model supports cross-document comparison and Deep Research without a later schema rewrite.
+- 显式 origin 防止最具破坏性的失败模式：把 AI 推理呈现为来源支持。
+- 类型化链接让支持、矛盾与限定可查询、可测试。
+- `InferenceStep` 让多跳推理可审计，而非黑盒。
+- 产物版本化加上不可变证据满足“不得悄悄替换历史证据”的要求。
+- 该模型支持跨文档比较与深度研究，无需以后重写 schema。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**Inline citations only.** The model writes `[1]` next to sentences and the system stores references. Rejected: no claim identity, no relation types, no reasoning audit, and no basis for conflict detection.
+**只用行内引用。** 模型在句子旁写 `[1]`，系统存储引用。否决：没有 claim 标识、没有
+关系类型、没有推理审计，也没有冲突检测的基础。
 
-**Ephemeral claims per answer.** Claims exist only while generating an answer. Rejected: artifacts must be versioned and re-evaluated when sources change; ephemeral claims cannot support impact analysis.
+**每次回答使用临时 claim。** claim 只在生成回答时存在。否决：产物必须版本化并在来源
+变化时重新评估；临时 claim 无法支持影响分析。
 
-**Global claim canonicalization in the MVP.** Merge identical claims across documents into one entity. Rejected: false merges are hard to reverse and destroy attribution. Defer to a `ClaimCluster` layer.
+**MVP 中做全局 claim 规范化。** 跨文档合并相同 claim 为一个实体。否决：错误合并难以
+逆转并会破坏归属。延后到 `ClaimCluster` 层。
 
-**Treat AI inference as an evidence relation.** Rejected: it hides the distinction between what a source says and what the model concluded.
+**把 AI 推理当作一种证据关系。** 否决：它掩盖了来源陈述与模型结论之间的区别。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Every conclusion can be traced to evidence, reasoning, and artifact version.
-- Conflict detection and cross-document comparison have a defined data model.
-- Citation accuracy and completeness become measurable.
-- Source updates can identify affected artifacts without rewriting history.
+- 每个结论都可追溯到证据、推理与产物版本。
+- 冲突检测与跨文档比较有明确的数据模型。
+- 引用准确率与完整性变得可测量。
+- 来源更新可以识别受影响的产物，而不改写历史。
 
-### Negative
+### 负面
 
-- More tables and joins than a citation-only model.
-- Structured generation and semantic verification add latency and model cost.
-- Prompt and model versions must be recorded and maintained.
-- Claim extraction timing (at ingestion or on demand) is still an open question and affects cost.
+- 比仅引用的模型需要更多表与连接。
+- 结构化生成与语义校验增加了延迟与模型成本。
+- 提示与模型版本必须记录和维护。
+- claim 抽取时机（摄取时还是按需）仍是未决问题，并影响成本。
 
-## Verification
+## 验证
 
-1. A source claim has at least one occurrence; a generated claim has evidence or an inference step.
-2. A generated claim is returned with `origin = ai` and never rendered as a source claim.
-3. An unsupported citation fails verification and is not rendered as support.
-4. A contradiction is stored as a candidate with confidence and method version.
-5. Updating a source marks affected artifacts `stale` while old citations remain resolvable.
-6. Deleting an extraction referenced by evidence is rejected.
-7. Multi-hop conclusions have at least one `InferenceStep`.
-8. Every published citation has a `Verification` record.
+1. 来源 claim 至少有一次出现；生成的 claim 有证据或一个推理步骤。
+2. 生成的 claim 返回时带有 `origin = ai`，绝不作为来源 claim 呈现。
+3. 无支持的引用无法通过校验，且不作为有支持呈现。
+4. 矛盾作为带置信度与方法版本的候选存储。
+5. 更新来源会将受影响的产物标记为 `stale`，同时旧引用仍可解析。
+6. 删除被证据引用的 extraction 会被拒绝。
+7. 多跳结论至少有一个 `InferenceStep`。
+8. 每条已发布的引用都有一条 `Verification` 记录。
 
-## Invariants
+## 不变量
 
-| ID | Invariant |
+| ID | 不变量 |
 |---|---|
-| C1 | Every AI claim records origin, model, and prompt version |
-| C2 | Every source claim has at least one occurrence span |
-| C3 | Evidence anchors to an immutable `Extraction` span |
-| C4 | A generated claim is never presented as a source claim |
-| C5 | Contradictions are explicit and never silently hidden |
-| C6 | Multi-hop conclusions have `InferenceStep` rows |
-| C7 | `ArtifactVersion` is immutable |
-| C8 | Claim, evidence, and artifact share the same `kb_id` |
-| C9 | Referenced evidence and versions cannot be deleted (`RESTRICT`) |
-| C10 | Every published citation has a `Verification` record |
+| C1 | 每个 AI claim 记录 origin、模型与提示版本 |
+| C2 | 每个来源 claim 至少有一个出现 span |
+| C3 | 证据锚定到不可变 `Extraction` 的 span |
+| C4 | 生成的 claim 绝不作为来源 claim 呈现 |
+| C5 | 矛盾是显式的，绝不悄悄隐藏 |
+| C6 | 多跳结论有 `InferenceStep` 记录 |
+| C7 | `ArtifactVersion` 不可变 |
+| C8 | claim、证据与产物共享同一个 `kb_id` |
+| C9 | 被引用的证据与版本不可删除（`RESTRICT`） |
+| C10 | 每条已发布的引用都有 `Verification` 记录 |
 
-## Open questions
+## 未决问题
 
-1. Should source claims be extracted at ingestion for every document, or on demand when a document enters a research workflow? The former improves cross-document features but adds cost.
-2. What semantic verification method and threshold should be used: NLI model, LLM judge, or a combination?
-3. When should `ClaimCluster` be introduced, and what similarity method should it use?
-4. How much of the claim graph should the MVP UI expose: only citations, or an expandable evidence panel?
-5. Should user-created claims be allowed to reference AI claims without evidence, and how should they be labelled?
+1. 来源 claim 应在摄取时为每篇文档抽取，还是在文档进入研究工作流时按需抽取？前者改善
+   跨文档功能但增加成本。
+2. 应使用何种语义校验方法与阈值：NLI 模型、LLM 裁判，还是两者结合？
+3. 何时引入 `ClaimCluster`，使用什么相似度方法？
+4. MVP UI 应暴露多少 claim 图：仅引用，还是可展开的证据面板？
+5. 是否应允许用户创建的 claim 在没有证据的情况下引用 AI claim，应如何标注？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #3. This decision is binding; changing it requires a superseding ADR.
+由产品负责人在议题 #3 中于 2026-12-01 接受。本决策具有约束力；修改它需要新的取代 ADR。

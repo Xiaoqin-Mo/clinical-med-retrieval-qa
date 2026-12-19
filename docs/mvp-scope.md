@@ -1,144 +1,149 @@
-# MVP Scope
+# MVP 范围
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#6](https://github.com/BerryUIKI/Indexa/issues/6)
-- **Related:** [Engineering Process](engineering-process.md), [Architecture Review](architecture-review-2026-11-29.md)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#6](https://github.com/BerryUIKI/Indexa/issues/6)
+- **相关：** [工程流程](engineering-process.md)、
+  [架构评审](architecture-review-2026-11-29.md)
 
-## 1. Purpose
+## 1. 目的
 
-Prove one complete, reliable loop before expanding the input surface or the intelligence layer:
+在扩展输入面或智能层之前，先证明一个完整、可靠的闭环：
 
 ```text
-Import folder → register sources → parse → create versions → index → ask → retrieve evidence → cite → navigate back
+导入文件夹 → 注册来源 → 解析 → 创建版本 → 索引 → 提问 → 检索证据 → 引用 → 回跳定位
 ```
 
-The split below turns the handoff's 20 must-haves into three stages. MVP-0 is the vertical slice; MVP-1 expands formats and ingestion; MVP-2 adds cross-document intelligence and Deep Research.
+下文将交接文档中的 20 项必需能力划分为三个阶段。MVP-0 是垂直切片；MVP-1 扩展格式与
+摄取；MVP-2 增加跨文档智能与深度研究。
 
-## 2. MVP-0 — vertical slice
+## 2. MVP-0——垂直切片
 
-### Goal
+### 目标
 
-A user can create two isolated Knowledge Bases, import local folders in Managed and Linked mode, search across them with hybrid retrieval, ask a question, and follow every citation back to the exact text — with jobs that survive restart.
+用户可以创建两个隔离的知识库，以受管与链接模式导入本地文件夹，使用混合检索搜索它们，
+提出一个问题，并沿着每条引用回到确切文本——同时作业能经受重启。
 
-### In scope
+### 范围内
 
-| Capability | MVP-0 behaviour |
+| 能力 | MVP-0 行为 |
 |---|---|
-| Knowledge Bases | Create, switch, delete; two KBs in every isolation test; no cross-KB access |
-| Local import | Drag-and-drop files; recursive folder import; original directory hierarchy preserved |
-| Storage modes | Managed and Linked, chosen per Source |
-| Exact deduplication | Content-hash dedup within one KB; no cross-KB hash lookup |
-| Change detection | Manual rescan plus hash confirmation; no filesystem watcher |
-| Version history | Every content change creates a version; a minimal list and the ability to open an old version's extracted text |
-| Parsing | Text-based PDF, Markdown, and plain text |
-| Retrieval | BGE-M3 dense + sparse, Qdrant, RRF fusion; reranking available as a toggle |
-| Citations | Span-level anchors; page and section when available; click-through to the extraction |
-| Chat | Single-turn question answering with citations; no research mode |
-| Jobs | Visible ingestion and indexing state; retry; resume after restart; index rebuild from SQLite |
-| Settings | Data directory, model endpoint, rerank toggle |
+| 知识库 | 创建、切换、删除；每个隔离测试都使用两个知识库；无跨知识库访问 |
+| 本地导入 | 拖放文件；递归导入文件夹；保留原始目录层级 |
+| 存储模式 | 按 Source 选择受管或链接 |
+| 精确去重 | 单知识库内按内容哈希去重；不做跨知识库哈希查询 |
+| 变更检测 | 手动重扫加哈希确认；不启用文件系统监视器 |
+| 版本历史 | 每次内容变化创建一个版本；最小列表以及打开旧版本提取文本的能力 |
+| 解析 | 基于文本的 PDF、Markdown 与纯文本 |
+| 检索 | BGE-M3 稠密 + 稀疏、Qdrant、RRF 融合；重排作为开关可用 |
+| 引用 | span 级锚点；可用时显示页码与章节；点击可跳转到 extraction |
+| 对话 | 带引用的单轮问答；无研究模式 |
+| 作业 | 可见的摄取与索引状态；重试；重启后恢复；从 SQLite 重建索引 |
+| 设置 | 数据目录、模型端点、重排开关 |
 
-### Out of scope
+### 范围外
 
-| Capability | Reason | Target |
+| 能力 | 原因 | 目标 |
 |---|---|---|
-| Office (DOCX/XLSX/PPTX) | Parsing quality and footprint are unvalidated; Docling spike pending | MVP-1 |
-| URL ingestion | Adds fetch policy, canonicalization, and network failure handling | MVP-1 |
-| Folder watching | Reliability requires reconciliation; manual rescan proves the pipeline first | MVP-1 |
-| Probable duplicate suggestions | Advisory feature that depends on stable text extraction | MVP-1 |
-| History diff UI | Version data exists, but comparison UI is not required to prove the loop | MVP-1 |
-| Document understanding (summaries, entities, source claims) | Claim extraction cost and quality are unmeasured | MVP-1 |
-| Agent recommendations | Requires recommendation quality and a review workflow | MVP-1 |
-| Cross-document comparison and conflict detection | Depends on source-claim extraction and evaluation | MVP-2 |
-| Deep Research | Depends on the full Claim–Evidence pipeline and citation metrics | MVP-2 |
-| Multi-user and Server Edition | Separate deployment stage | Later |
-| OCR and image understanding | Adds model and performance risk | Later |
-| Mobile and cloud sync | Out of product scope for now | Later |
+| Office（DOCX/XLSX/PPTX） | 解析质量与占用尚未验证；Docling spike 待做 | MVP-1 |
+| URL 摄取 | 增加抓取策略、规范化与网络失败处理 | MVP-1 |
+| 文件夹监视 | 可靠性需要核对；先用手动重扫证明流水线 | MVP-1 |
+| 疑似重复建议 | 依赖稳定文本提取的辅助功能 | MVP-1 |
+| 历史差异 UI | 版本数据存在，但不要求用比较 UI 来证明闭环 | MVP-1 |
+| 文档理解（摘要、实体、来源 claim） | claim 抽取成本与质量尚未测量 | MVP-1 |
+| Agent 建议 | 需要建议质量与评审工作流 | MVP-1 |
+| 跨文档比较与冲突检测 | 依赖来源 claim 抽取与评测 | MVP-2 |
+| 深度研究 | 依赖完整的 Claim–Evidence 流水线与引用指标 | MVP-2 |
+| 多用户与服务器版 | 独立的部署阶段 | 以后 |
+| OCR 与图像理解 | 增加模型与性能风险 | 以后 |
+| 移动端与云同步 | 当前不在产品范围内 | 以后 |
 
-### Exit criteria
+### 退出标准
 
-| Criterion | Target |
+| 标准 | 目标 |
 |---|---|
-| Import success on 1,000 documents | ≥98% |
-| Second scan of 10k files | ≤10% of the first scan time |
-| Citation resolvability | 100% while the referenced version exists |
-| Crash recovery | Interrupted ingestion and indexing resume; the index rebuilds from SQLite |
-| Retrieval baseline | Recall@10 measured on 50 queries; the absolute threshold is set after the first run |
-| Search latency | P95 ≤800 ms on a local machine with 100k chunks |
-| Isolation | The cross-KB canary suite passes for every surface |
-| Linked history | Old citations resolve to extracted text after the source changes or is deleted |
+| 1,000 篇文档的导入成功率 | ≥98% |
+| 10k 文件第二次扫描 | ≤首次扫描时间的 10% |
+| 引用可解析性 | 在被引用版本存在期间为 100% |
+| 崩溃恢复 | 被中断的摄取与索引可恢复；索引从 SQLite 重建 |
+| 检索基线 | 在 50 条查询上测量 Recall@10；绝对阈值在首次运行后设定 |
+| 搜索延迟 | 在 100k chunk 的本地机器上 P95 ≤800 ms |
+| 隔离 | 每个暴露面都通过跨知识库金丝雀套件 |
+| 链接历史 | 来源变化或被删除后，旧引用仍解析到提取文本 |
 
-## 3. MVP-1 — input surface and understanding
+## 3. MVP-1——输入面与理解
 
-### Scope
+### 范围
 
-- Office parsing (DOCX, XLSX, PPTX) and URL ingestion.
-- Folder watching with periodic reconciliation.
-- Probable-duplicate suggestions.
-- History UI with version comparison.
-- Document-level understanding: summary, keywords, entities, and source-claim extraction.
-- Agent classification and organization suggestions at L1 (recommend only).
-- Conversation history and multi-turn chat.
+- Office 解析（DOCX、XLSX、PPTX）与 URL 摄取。
+- 带定期核对的文件夹监视。
+- 疑似重复建议。
+- 带版本比较的历史 UI。
+- 文档级理解：摘要、关键词、实体与来源 claim 抽取。
+- L1 级别的 Agent 分类与整理建议（仅推荐）。
+- 对话历史与多轮聊天。
 
-### Exit criteria
+### 退出标准
 
-- Office parsing success ≥95% on the internal sample.
-- URL ingestion success ≥90% on a fixed test set; redirects and canonicalization handled.
-- No missed changes after reconciliation; watcher events are treated as triggers, not truth.
-- Source-claim extraction precision ≥0.8 on the gold set.
-- Agent suggestions are explainable and never applied without confirmation.
+- Office 解析在内部样本上的成功率 ≥95%。
+- URL 摄取在固定测试集上的成功率 ≥90%；处理重定向与规范化。
+- 核对之后没有遗漏变更；监视器事件被视为触发器，而非真相。
+- 来源 claim 抽取在金标准集上的精确率 ≥0.8。
+- Agent 建议可解释，且未经确认绝不应用。
 
-## 4. MVP-2 — cross-document intelligence and Deep Research
+## 4. MVP-2——跨文档智能与深度研究
 
-### Scope
+### 范围
 
-- Cross-document comparison and conflict detection.
-- Deep Research: question decomposition, evidence collection, structured report, citation verification.
-- Research artifact editing, versioning, and source linkage.
-- Claim–Evidence visualization and audit.
-- Proactive association at L1.
+- 跨文档比较与冲突检测。
+- 深度研究：问题分解、证据收集、结构化报告、引用校验。
+- 研究产物编辑、版本管理与来源关联。
+- Claim–Evidence 可视化与审计。
+- L1 级别的主动关联。
 
-### Exit criteria
+### 退出标准
 
-- Citation accuracy ≥0.9 on a human gold set.
-- Contradiction detection precision ≥0.7 and recall ≥0.6 on the gold set.
-- Every factual sentence in a Deep Research report has a citation or an explicit AI-inference label.
-- Affected artifacts are identified when a source changes.
+- 在人工金标准集上引用准确率 ≥0.9。
+- 在金标准集上矛盾检测精确率 ≥0.7、召回率 ≥0.6。
+- 深度研究报告中的每个事实性句子都有引用或显式 AI 推理标签。
+- 来源变化时能识别受影响的产物。
 
-## 5. Dependencies
+## 5. 依赖
 
-| Dependency | Status |
+| 依赖 | 状态 |
 |---|---|
-| G0 scope approval | This document |
-| G1 architecture decisions | Complete (ADR-002 to ADR-007) |
-| G2 spikes | S2 (file identity), S7 (index consistency), S1 (parsing), S10 (packaging) are blocking for MVP-0 |
-| G3 engineering base | OpenAPI, schema v1, migrations, CI gates |
-| Evaluation baseline (#7) | Required before retrieval tuning |
-| Tenancy fields (#8) | Reserved in the schema from day one |
+| G0 范围批准 | 本文档 |
+| G1 架构决策 | 已完成（ADR-002 至 ADR-007） |
+| G2 spike | S2（文件标识）、S7（索引一致性）、S1（解析）、S10（打包）对 MVP-0 是阻塞项 |
+| G3 工程基础 | OpenAPI、schema v1、迁移、CI 关卡 |
+| 评测基线（#7） | 检索调优之前的必需项 |
+| 多租户字段（#8） | 从第一天起在 schema 中预留 |
 
-## 6. Risks
+## 6. 风险
 
-| Risk | Mitigation |
+| 风险 | 缓解措施 |
 |---|---|
-| Scope creep back to the 20 must-haves | This document is the scope contract; new items go to MVP-1/2 |
-| Parsing quality below expectation | S1 runs before G3; fallback to specialized parsers |
-| Retrieval quality unmeasured | #7 defines the gold set before tuning |
-| Desktop packaging exceeds budget | S10 gates MVP-0 |
-| Linked history surprises users | Explicit product copy; "original file unavailable" state |
-| Hidden coupling to Deep Research | Claim–Evidence is designed now but not implemented in MVP-0 |
+| 范围蔓延回 20 项必需能力 | 本文档就是范围契约；新项目进入 MVP-1/2 |
+| 解析质量低于预期 | S1 在 G3 之前运行；回退到专用解析器 |
+| 检索质量未测量 | #7 在调优之前定义金标准集 |
+| 桌面打包超出预算 | S10 把关 MVP-0 |
+| 链接历史让用户意外 | 明确的产品文案；“原始文件不可用”状态 |
+| 对深度研究的隐性耦合 | Claim–Evidence 现在设计，但 MVP-0 不实现 |
 
-## 7. Open questions
+## 7. 未决问题
 
-1. Should DOCX be added to MVP-0 if `python-docx` proves sufficient in S1? It is the most common Office format.
-2. Is URL ingestion valuable enough to move into MVP-0, or does it dilute the vertical slice?
-3. Should the folder watcher be MVP-0 for user experience, with manual rescan as the fallback?
-4. Which desktop platforms are supported first: Windows only, or Windows and macOS?
-5. Is OCR required for the first release, or can scanned PDFs be explicitly unsupported?
+1. 如果 `python-docx` 在 S1 中证明足够，DOCX 是否应加入 MVP-0？它是最常见的 Office 格式。
+2. URL 摄取是否足够有价值，可以移入 MVP-0，还是会稀释垂直切片？
+3. 为了用户体验，文件夹监视器是否应属于 MVP-0，并以手动重扫作为回退？
+4. 首先支持哪些桌面平台：仅 Windows，还是 Windows 与 macOS？
+5. 首个版本是否需要 OCR，还是可以明确声明不支持扫描版 PDF？
 
-## 8. Decision
+## 8. 决策
 
-Approve MVP-0 as defined and defer the remaining capabilities to MVP-1 and MVP-2. Any addition to MVP-0 requires a scope change recorded on issue #6.
+按本文档定义批准 MVP-0，其余能力延后到 MVP-1 与 MVP-2。对 MVP-0 的任何新增都需要在
+议题 #6 中记录范围变更。
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #6. This document is the MVP scope contract; changes require a scope decision on issue #6.
+由产品负责人在议题 #6 中于 2026-12-01 接受。本文档是 MVP 范围契约；修改需要在议题 #6
+中做出范围决策。

@@ -1,208 +1,169 @@
-# ADR-015: Local Service Boundary and HTTP API v1
+# ADR-015: 本地服务边界与 HTTP API v1
 
-- **Status:** Accepted (approved 2026-12-03)
-- **Date:** 2026-12-03
-- **Issue:** [#9](https://github.com/BerryUIKI/Indexa/issues/9) (G3)
-- **Related:** ADR-001 (single core), ADR-002 (KB isolation), ADR-006 (citation anchors), ADR-012 (tenancy)
+- **状态：** 已接受（2026-12-03 批准）
+- **日期：** 2026-12-03
+- **议题：** [#9](https://github.com/BerryUIKI/Indexa/issues/9)（G3）
+- **相关：** ADR-001（单核心）、ADR-002（知识库隔离）、ADR-006（引用锚点）、
+  ADR-012（多租户）
 
-## Context
+## 背景
 
-The desktop application is a Tauri 2 shell and one Python core, running as separate
-processes. ADR-001 makes that core the only implementation, shared with the
-Server Edition, so whatever boundary sits between them becomes a public contract
-rather than an internal detail.
+桌面应用是一个 Tauri 2 外壳加一个 Python 核心，作为两个独立进程运行。ADR-001 让该核心
+成为唯一的实现，并与服务器版共享，因此两者之间的边界成为了公开契约，而不是内部细节。
 
-Three properties make the choice expensive to reverse:
+有三个性质使这一选择的逆转成本很高：
 
-1. **It is a security boundary.** A loopback socket is reachable by every process
-   on the machine and by any web page the user's browser loads. "Local" is not
-   "private".
-2. **It carries the corpus.** Every Knowledge Base, Source, and Evidence anchor
-   is reachable through it. ADR-002's isolation guarantees have to survive the
-   boundary, not stop at the repository layer.
-3. **It is the first thing a second client depends on.** The evaluation harness
-   from ADR-011 and the future Server Edition will call the same routes, so
-   versioning and error shape have to be decided before anything ships against
-   them.
+1. **它是安全边界。** 回环套接字可被机器上的每个进程以及用户浏览器加载的任何网页访问。
+   “本地”并不意味着“私密”。
+2. **它承载整个语料。** 每个知识库、Source 与 Evidence 锚点都可经由它到达。ADR-002
+   的隔离保证必须跨越边界继续成立，而不能止步于仓储层。
+3. **它是第二个客户端依赖的第一个东西。** ADR-011 的评测工具与未来的服务器版都将调用
+   相同的路由，因此版本管理与错误形态必须在任何东西基于它们发布之前确定。
 
-The renderer also handles untrusted content: documents are data, but a document
-can drive a bug in the webview. Any secret the renderer can read is one bug away
-from leaving the machine.
+渲染器还处理不可信内容：文档是数据，但文档可能在 webview 中触发缺陷。渲染器能读取的
+任何密钥，都只差一个缺陷就会离开这台机器。
 
-## Decision
+## 决策
 
-### Transport and binding
+### 传输与绑定
 
-1. JSON over HTTP/1.1 on a loopback socket.
-2. The host must be `127.0.0.1`, `::1`, or `localhost`. The core refuses to start
-   with any other value. Remote binding is a Server Edition decision and is not
-   anticipated here.
-3. The port defaults to `0`, so the operating system assigns a free one. When the
-   database is migrated, audited, and the socket is accepting, the process prints
-   exactly one line to stdout:
+1. 在回环套接字上使用 HTTP/1.1 承载 JSON。
+2. 主机必须是 `127.0.0.1`、`::1` 或 `localhost`。核心对任何其他值拒绝启动。远程绑定
+   属于服务器版的决策，此处不预设。
+3. 端口默认为 `0`，由操作系统分配一个空闲端口。当数据库已迁移、审计通过且套接字正在
+   接受连接后，进程向 stdout 打印且仅打印一行：
 
    ```text
    INDEXA_API_READY port=51234
    ```
 
-   That line is the entire handshake. The shell parses it and nothing else.
+   这一行就是完整的握手。外壳只解析这一行，不解析其他内容。
 
-### Authentication
+### 认证
 
-4. One bearer token per launch. The shell generates it with
-   `secrets.token_urlsafe(32)`, passes it in `INDEXA_API_TOKEN`, and never writes
-   it to disk or puts it in `argv` — `argv` is visible to every process listing on
-   the machine.
-5. The token is required on **every** route, health included. There is no
-   unauthenticated surface to enumerate.
-6. Only the shell holds it. The renderer calls Tauri commands; Rust makes the HTTP
-   calls. This is what allows a single launch-scoped secret to be sufficient: it
-   is never in the same origin as untrusted content.
+4. 每次启动一个 bearer 令牌。外壳用 `secrets.token_urlsafe(32)` 生成它，通过
+   `INDEXA_API_TOKEN` 传入，绝不写入磁盘，也不放入 `argv`——`argv` 对机器上的每个进程
+   列表都可见。
+5. **每个**路由都需要令牌，包括健康检查。不存在可供枚举的未认证暴露面。
+6. 只有外壳持有令牌。渲染器调用 Tauri 命令；由 Rust 发起 HTTP 调用。正因如此，单个
+   启动作用域的密钥就足够：它从不与不可信内容处于同一个 origin。
 
-### Request guard
+### 请求守卫
 
-7. Four checks run before any handler, in this order: loopback peer, loopback
-   `Host`, no `Origin` header, valid token.
-8. Rejecting every request that carries `Origin` is deliberate. Nothing at the API
-   origin serves HTML, so a request with an origin came from somewhere else.
-9. No CORS headers are emitted, and no preflight is answered.
+7. 在任何处理函数之前按顺序执行四项检查：回环对端、回环 `Host`、无 `Origin` 头、
+   令牌有效。
+8. 拒绝每个携带 `Origin` 的请求是刻意的。API origin 不提供任何 HTML，因此带 origin
+   的请求来自别处。
+9. 不发出 CORS 头，也不响应预检请求。
 
-### Errors
+### 错误
 
-10. Every error is an RFC 9457 `application/problem+json` document, including the
-    ones the framework would otherwise generate itself.
-11. `type` is `urn:indexa:problem:<code>`, for example
-    `urn:indexa:problem:knowledge-base-not-found`. Clients branch on it.
-12. `detail` never names an entity the caller did not name. A missing row and an
-    out-of-scope row produce byte-identical problems apart from `instance`, which
-    echoes the caller's own path (ADR-002 invariant I8).
+10. 每个错误都是 RFC 9457 `application/problem+json` 文档，包括框架本来会自行生成的
+    那些错误。
+11. `type` 为 `urn:indexa:problem:<code>`，例如
+    `urn:indexa:problem:knowledge-base-not-found`。客户端基于它分支。
+12. `detail` 绝不指名调用方未指名的实体。缺失的行与作用域之外的行产生的 problem 除
+    `instance`（回显调用方自己的路径）之外逐字节相同（ADR-002 不变量 I8）。
 
-### Contract and versioning
+### 契约与版本管理
 
-13. The path prefix is `/v1`.
-14. The document is generated from the application, committed as
-    `openapi/indexa-v1.json`, and a test fails when the committed copy is stale. A
-    route change that is not accompanied by a regenerated document does not merge.
-15. Within `/v1` the contract changes **additively only**. Adding a route, an
-    optional query parameter, or a response field is compatible. Removing a field,
-    changing a type, or changing what an operation means requires `/v2`.
-16. The server serves no `/docs`, `/redoc`, or `/openapi.json`. The contract is a
-    file in this repository; the API origin serves JSON and nothing else.
+13. 路径前缀为 `/v1`。
+14. 文档从应用生成，提交为 `openapi/indexa-v1.json`，当已提交副本过期时测试失败。
+    未附带重新生成文档的路由变更不能合并。
+15. 在 `/v1` 内契约**只能增量变化**。增加路由、可选查询参数或响应字段是兼容的。删除
+    字段、改变类型或改变操作含义需要 `/v2`。
+16. 服务器不提供 `/docs`、`/redoc` 或 `/openapi.json`。契约是本仓库中的一个文件；
+    API origin 只提供 JSON，不提供其他内容。
 
-### Scope at the boundary
+### 边界处的作用域
 
-17. Every `/v1/knowledge-bases/{kb_id}/…` route resolves the Knowledge Base in the
-    tenant before looking at anything inside it, so a missing KB is a 404 rather
-    than an empty list.
-18. The API package contains no SQL. It receives a session that hands out
-    scope-bound repositories, so the boundary cannot introduce a query that omits
-    its scope.
+17. 每个 `/v1/knowledge-bases/{kb_id}/…` 路由都先在租户内解析知识库，再查看其中的任何
+    内容，因此缺失的知识库是 404 而不是空列表。
+18. API 包不包含 SQL。它接收一个会分发带作用域仓储的会话，因此边界无法引入省略作用域
+    的查询。
 
-## Rationale
+## 理由
 
-**Why HTTP rather than stdio.** The same core must later be reachable over a
-network by the Server Edition. An HTTP boundary keeps one contract for both
-deployments, lets the evaluation harness drive the real code path, and can be
-inspected with ordinary tools. A stdio protocol would bind the contract to the
-shell's process management.
+**为什么用 HTTP 而不是 stdio。** 同一个核心以后必须能被服务器版经由网络访问。HTTP
+边界为两种部署保持同一份契约，让评测工具驱动真实代码路径，并可用普通工具检查。stdio
+协议会把契约绑定到外壳的进程管理上。
 
-**Why a token even on loopback.** DNS rebinding lets a web page reach `127.0.0.1`
-under a name the attacker controls; the `Host` check stops that case, and the token
-stops a direct fetch from any local process. The token is per launch because it
-must not outlive the process that owns it.
+**为什么在回环上也要令牌。** DNS 重绑定能让网页通过攻击者控制的域名访问 `127.0.0.1`；
+`Host` 检查阻止这种情况，令牌则阻止任何本地进程的直接请求。令牌按次启动生成，因为
+它不得比拥有它的进程活得更久。
 
-**Why the renderer never holds it.** Documents are untrusted input. In a webview,
-untrusted input plus a secret in the same origin is one bug away from exfiltration.
-Moving the token to Rust removes the class rather than reducing the odds.
+**为什么渲染器从不持有令牌。** 文档是不可信输入。在 webview 中，不可信输入与密钥处于
+同一 origin，只差一个缺陷就会外泄。把令牌移到 Rust 消除了这类风险，而不只是降低概率。
 
-**Why a committed document rather than only runtime generation.** A document that
-exists only at runtime is not reviewed. Committing it turns every contract change
-into a diff, and the drift test makes the two impossible to separate.
+**为什么提交文档而不是只在运行时生成。** 只存在于运行时的文档不会被评审。提交它使每次
+契约变化都成为 diff，而漂移测试让二者无法分离。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**stdio JSON-RPC.** Rejected: binds the contract to the shell, is unusable by the
-harness or the Server Edition, and is harder to inspect.
+**stdio JSON-RPC。** 否决：把契约绑定到外壳，评测工具或服务器版无法使用，也更难检查。
 
-**Unix domain socket or named pipe.** Rejected: better loopback semantics, but
-platform-specific and not portable to the Server Edition. A revisit option if local
-port squatting becomes a demonstrated problem.
+**Unix 域套接字或命名管道。** 否决：回环语义更好，但依赖平台，无法移植到服务器版。
+如果本地端口抢占成为已证实的问题，可以重新考虑。
 
-**No token, loopback only.** Rejected: any local process, and any rebinding page,
-could read the corpus.
+**不用令牌，仅回环。** 否决：任何本地进程以及任何重绑定网页都能读取语料。
 
-**Token available to the renderer.** Rejected: puts the secret in the same origin
-as untrusted content.
+**让渲染器可以使用令牌。** 否决：把密钥放在与不可信内容相同的 origin。
 
-**Hand-written OpenAPI.** Rejected: it drifts from the implementation, and the
-failure mode is a document that lies.
+**手写 OpenAPI。** 否决：会与实现漂移，失败模式是一份说谎的文档。
 
-**Serve `/docs` for convenience.** Rejected: it serves HTML from the API origin,
-which undermines the no-browser-origin rule and adds an unauthenticated surface.
+**为了方便提供 `/docs`。** 否决：从 API origin 提供 HTML，会削弱“无浏览器 origin”规则
+并增加未认证暴露面。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- One contract serves the shell, the evaluation harness, and the Server Edition.
-- The launch token is unreachable from web content.
-- Errors are uniform and machine-branchable.
-- The contract is reviewed because it is a file.
-- The API cannot bypass Knowledge Base scoping: it has no SQL and receives only
-  scoped repositories.
+- 一份契约同时服务外壳、评测工具与服务器版。
+- 启动令牌无法从网页内容触达。
+- 错误统一且可机器分支。
+- 契约因为是文件而得到评审。
+- API 无法绕过知识库作用域：它没有 SQL，只接收带作用域的仓储。
 
-### Negative
+### 负面
 
-- A SQLite connection is opened per request. This is right for one local user and
-  should be revisited if a request path appears in a latency budget.
-- There is no HTML API explorer on the running server; developers read the
-  committed document.
-- The additive-only rule will eventually force a `/v2` and a period of two
-  supported versions. That is the intended cost of not breaking clients.
-- One token has no scopes. Per-principal authorization is Server Edition work and
-  is not created here.
+- 每个请求打开一个 SQLite 连接。这对单个本地用户是合适的；如果某条请求路径进入延迟
+  预算，应重新审视。
+- 运行中的服务器上没有 HTML API 浏览器；开发者阅读已提交的文档。
+- 仅增量规则最终会迫使引入 `/v2` 和一段同时支持两个版本的时期。这是不破坏客户端的
+  预期成本。
+- 单个令牌没有作用域。按 principal 的授权属于服务器版工作，此处不创建。
 
-### Revisit conditions
+### 重新审视条件
 
-- Server Edition, which needs remote binding, per-principal authorization, and
-  row-level security.
-- A demonstrated local port-squatting problem.
-- A second local client that cannot plausibly go through the shell.
+- 服务器版，需要远程绑定、按 principal 授权与行级安全。
+- 已证实的本地端口抢占问题。
+- 第二个本地客户端无法合理地通过外壳访问。
 
-## Verification
+## 验证
 
-1. `tests/test_api_security.py` — each of the four guard conditions fails on its
-   own, and a failure never echoes the token.
-2. `tests/test_api_process.py` — a real process starts, announces a port, answers
-   health with the token, refuses without it, and refuses to start when no token is
-   configured.
-3. `tests/test_api_isolation.py` — canaries never cross Knowledge Bases through any
-   route, and a foreign-KB 404 is identical to an unknown-KB 404.
-4. `tests/test_api_evidence.py` and `tests/test_anchors.py` — anchors resolve by
-   code point for CJK and emoji; a tampered extraction is reported invalid with its
-   new slice, never redirected.
-5. `tests/test_openapi.py` — the committed document equals the generated one; every
-   operation declares security and its failure modes; every error response is
-   `application/problem+json`; every `$ref` resolves.
-6. `tools/check_dependencies.py` — both runtime dependencies have a recorded
-   licence.
+1. `tests/test_api_security.py`——四项守卫条件各自独立失败，且失败信息绝不回显令牌。
+2. `tests/test_api_process.py`——真实进程启动、宣布端口、凭令牌应答健康检查、无令牌
+   拒绝，并在未配置令牌时拒绝启动。
+3. `tests/test_api_isolation.py`——金丝雀绝不通过任何路由跨越知识库，且跨知识库 404
+   与未知知识库 404 完全相同。
+4. `tests/test_api_evidence.py` 与 `tests/test_anchors.py`——锚点按码点为 CJK 与 emoji
+   解析；被篡改的 extraction 被报告为无效并附上其新切片，绝不重定向。
+5. `tests/test_openapi.py`——已提交文档与生成文档一致；每个操作声明安全与失败模式；
+   每个错误响应都是 `application/problem+json`；每个 `$ref` 都可解析。
+6. `tools/check_dependencies.py`——两个运行时依赖都有记录的许可证。
 
-## Open questions
+## 未决问题
 
-1. Is one token per launch enough, or should it also rotate on a timer?
-2. Should the shell receive the port on a duplicated file descriptor instead of a
-   stdout line? stdout is simpler and observable; a descriptor is harder to
-   interleave with log output.
-3. When Server Edition adds principals, does `/v1` gain an acting-principal header,
-   or does the route set change?
-4. Do problem documents need a request id, given telemetry is off by default?
+1. 每次启动一个令牌是否足够，还是还应定时轮换？
+2. 外壳应通过复制的文件描述符接收端口，而不是 stdout 的一行？stdout 更简单且可观测；
+   文件描述符更难与日志输出交错。
+3. 当服务器版增加 principal 时，`/v1` 是增加一个操作 principal 请求头，还是改变路由
+   集合？
+4. 在遥测默认关闭的前提下，problem 文档是否需要请求 ID？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-03 by the product owner in issue #9. This decision is binding;
-changing it requires a superseding ADR.
+由产品负责人在议题 #9 中于 2026-12-03 接受。本决策具有约束力；修改它需要新的取代 ADR。
 
-The open questions above do not change the decision. They are refinements that can
-be settled by implementation, and the ones that would alter the contract — a
-rotating token, an acting-principal header — would be visible as an additive change
-to `/v1` or as a `v2`.
+上述未决问题不改变本决策。它们是可以由实现确定下来的细化项；其中会改变契约的项——
+轮换令牌、操作 principal 请求头——会以 `/v1` 的增量变化或 `v2` 的形式显现。

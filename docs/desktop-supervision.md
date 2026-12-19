@@ -1,101 +1,86 @@
-# Desktop Supervision
+# 桌面监督
 
-- **Status:** implemented 2026-12-03 on `main`
-- **Decisions:** [ADR-001](adr/0001-single-core-architecture.md) (single core,
-  Rust confined to the shell), [ADR-015](adr/0015-local-service-boundary.md) (the
-  HTTP boundary and the launch token)
-- **Evidence:** [S10](../spikes/s10-packaging/README.md) for packaging and
-  startup, `src-tauri/supervisor/tests/supervision.rs` for supervision
-- **Gates:** G3 Engineering base
+- **状态：** 已于 2026-12-03 在 `main` 上实现
+- **决策：** [ADR-001](adr/0001-single-core-architecture.md)（单核心，Rust 仅限于外壳）、
+  [ADR-015](adr/0015-local-service-boundary.md)（HTTP 边界与启动令牌）
+- **证据：** 打包与启动见 [S10](../spikes/s10-packaging/README.md)，监督见
+  `src-tauri/supervisor/tests/supervision.rs`
+- **关卡：** G3 工程基础
 
-The shell starts the Python core, waits for it to be ready, keeps it alive, and
-makes sure it dies with the shell. This document is the contract between the two
-processes; `docs/api-v1.md` describes what happens once the socket is open.
+外壳启动 Python 核心、等待它就绪、保持其存活，并确保它随外壳一起结束。本文档是两个
+进程之间的契约；`docs/api-v1.md` 描述套接字打开之后发生什么。
 
-## The launch contract
+## 启动契约
 
-Five things happen in order. Each one is testable on its own, and each has a test.
+按顺序发生五件事。每一件都可单独测试，且都有对应测试。
 
-| Step | What the shell does | What the core does |
+| 步骤 | 外壳做什么 | 核心做什么 |
 |---|---|---|
-| 1 | Generates a 256-bit token with the OS CSPRNG, base64url-encoded (43 characters) | — |
-| 2 | Spawns the frozen sidecar with the token, database path, host and port `0` in the **environment** | Reads `INDEXA_API_TOKEN`, `INDEXA_DB_PATH`, `INDEXA_API_HOST`, `INDEXA_API_PORT` |
-| 3 | Reads one line of stdout | Migrates and audits the database, binds the socket, prints `INDEXA_API_READY port=<n>` |
-| 4 | Sends `GET /v1/health` with the token | Answers `{"status": "ok", "version": …, "schema_version": …}` |
-| 5 | Keeps the child's stdin open | Exits when that stdin closes |
+| 1 | 使用操作系统 CSPRNG 生成 256 位令牌，base64url 编码（43 个字符） | — |
+| 2 | 通过**环境变量**传入令牌、数据库路径、主机与端口 `0`，启动冻结的 sidecar | 读取 `INDEXA_API_TOKEN`、`INDEXA_DB_PATH`、`INDEXA_API_HOST`、`INDEXA_API_PORT` |
+| 3 | 读取 stdout 的一行 | 迁移并审计数据库、绑定套接字、打印 `INDEXA_API_READY port=<n>` |
+| 4 | 携带令牌发送 `GET /v1/health` | 应答 `{"status": "ok", "version": …, "schema_version": …}` |
+| 5 | 保持子进程的 stdin 打开 | 当该 stdin 关闭时退出 |
 
-The token never appears in `argv`: a command line is readable by every process on
-the machine. `indexa-fake-core` refuses to start if it ever finds the token there,
-so a regression fails the test suite rather than passing review.
+令牌绝不出现于 `argv`：机器上的每个进程都能读取命令行。`indexa-fake-core` 如果在
+`argv` 中发现令牌就拒绝启动，因此回归会让测试套件失败，而不是通过评审。
 
-Discovery uses stdout and nothing else: no port file, no lock file, no fixed
-port. The core binds port `0`, the operating system picks, and the line reports
-what it picked.
+发现只使用 stdout 和别无其他：没有端口文件、没有锁文件、没有固定端口。核心绑定端口
+`0`，操作系统选择端口，该行报告选择的结果。
 
-## Stopping
+## 停止
 
-Two mechanisms, deliberately redundant:
+两种刻意冗余的机制：
 
-1. **Graceful.** The shell closes the child's stdin. The core watches for end of
-   file only when `INDEXA_SHUTDOWN_ON_STDIN=1` is set, which the shell always
-   sets — a process started by hand with stdin at `/dev/null` must not exit
-   instantly. The core then finishes its in-flight request and stops.
-2. **Guaranteed.** On Windows the child is in a job object with
-   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. When the shell's handle closes — clean
-   exit, panic, crash, forced logout — the operating system kills everything in
-   the job. This path needs no cooperation from the shell at all.
+1. **优雅停止。** 外壳关闭子进程的 stdin。核心只在设置 `INDEXA_SHUTDOWN_ON_STDIN=1`
+   时监视文件结束——外壳总是设置它——因为手动启动且 stdin 为 `/dev/null` 的进程不能
+   立刻退出。随后核心完成在途请求并停止。
+2. **强制保证。** 在 Windows 上，子进程位于带 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的
+   Job 对象中。当外壳的句柄关闭——正常退出、panic、崩溃、强制注销——操作系统杀死
+   Job 中的一切。这条路径完全不需要外壳配合。
 
-If the graceful path is not answered within `shutdown_grace` (5 s), the shell
-kills the process directly. The job object is the last resort for the case where
-the shell cannot run any code.
+如果优雅路径在 `shutdown_grace`（5 秒）内没有应答，外壳直接杀死进程。Job 对象是外壳
+无法运行任何代码时的最后防线。
 
-On other platforms the job object is a no-op and cleanup relies on the stdin
-handshake. The Server Edition runs the core under a container supervisor, which
-owns the same responsibility.
+在其他平台上 Job 对象是空操作，清理依赖 stdin 握手。服务器版在容器监督器下运行核心，
+由容器监督器承担同样的责任。
 
-## Restart policy
+## 重启策略
 
-The shell restarts a core that exits unexpectedly, at most `max_restarts` times
-(three by default), with a delay of 250 ms, 1 s, and 4 s. After that it stops and
-reports `Failed` with the reason.
+外壳会重启意外退出的核心，最多 `max_restarts` 次（默认三次），延迟分别为 250 ms、
+1 s 与 4 s。之后停止并报告 `Failed` 及原因。
 
-A core that cannot start three times in a row will not start on the fourth, and a
-restart loop would hide the failure behind a spinner. The renderer shows the
-reason and offers a retry, which starts the count again.
+连续三次无法启动的核心，第四次也不会成功，而重启循环会把失败藏在加载动画后面。渲染器
+显示原因并提供重试，重试会重新开始计数。
 
-## The shell's commands
+## 外壳的命令
 
-The renderer never holds the token (ADR-015 decision 6). It asks the shell:
+渲染器从不持有令牌（ADR-015 决策 6）。它询问外壳：
 
-| Command | Returns |
+| 命令 | 返回 |
 |---|---|
-| `core_state` | `{"state": "running", "port": …, "restarts": …}`, `{"state": "stopped"}`, or `{"state": "failed", "reason": …}` |
-| `core_health` | The core's `/v1/health` document |
-| `core_get(path)` | One JSON document from the core |
+| `core_state` | `{"state": "running", "port": …, "restarts": …}`、`{"state": "stopped"}` 或 `{"state": "failed", "reason": …}` |
+| `core_health` | 核心的 `/v1/health` 文档 |
+| `core_get(path)` | 来自核心的一份 JSON 文档 |
 
-`core_get` accepts only paths that start with `/v1/`, contain no scheme, no
-whitespace, and no `..` segment. The renderer cannot use the proxy to reach
-anything else the core might serve later.
+`core_get` 只接受以 `/v1/` 开头、不含协议方案、不含空白、不含 `..` 段的路径。渲染器
+无法借助这个代理访问核心以后可能提供的任何其他内容。
 
-## Answers to ADR-001's open questions
+## 对 ADR-001 未决问题的回答
 
-ADR-001 left four questions; two of them belong to this work.
+ADR-001 留下四个问题；其中两个属于本项工作。
 
-**Model verification (question 2): the core verifies, on load.** Model files are
-the core's inputs. The shell checks that they exist and hands over the directory;
-it does not parse model metadata or hold expected hashes, because a second source
-of truth for what a model is would drift from the first. The core records the
-model identity it loaded on the index generation, which is already the rule in
-ADR-008.
+**模型校验（问题 2）：由核心在加载时校验。** 模型文件是核心的输入。外壳检查它们存在
+并移交目录；它不解析模型元数据，也不持有期望哈希，因为第二个关于模型是什么的事实来源
+会与第一个漂移。核心在其加载的索引 generation 上记录模型标识，这已经是 ADR-008 的
+规则。
 
-**Restart responsibility (question 3): the shell, three times, then stop.** See
-the policy above.
+**重启责任（问题 3）：外壳负责，三次，然后停止。** 见上述策略。
 
-The other two remain open: whether the frozen sidecar is the only shipped form
-(a developer build may point at a virtual environment through `INDEXA_CORE_EXE`),
-and how the Server Edition packages the same code.
+另外两个仍然开放：冻结的 sidecar 是否为唯一发布形态（开发者构建可以通过
+`INDEXA_CORE_EXE` 指向虚拟环境），以及服务器版如何打包同一份代码。
 
-## Layout
+## 目录布局
 
 ```text
 src-tauri/
@@ -107,17 +92,16 @@ src-tauri/
 ui/index.html         placeholder frontend; the real interface is G4 work
 ```
 
-The supervisor crate has no Tauri dependency, so its tests run without a webview
-and would run on any platform.
+监督 crate 不依赖 Tauri，因此其测试不需要 webview，并可在任何平台上运行。
 
-## Running it
+## 运行它
 
 ```powershell
 cd src-tauri
 cargo test --workspace
 ```
 
-To run the shell against the development core instead of a frozen sidecar:
+要针对开发核心而不是冻结 sidecar 运行外壳：
 
 ```powershell
 $env:INDEXA_CORE_EXE = "D:\dev\indexa\.venv\Scripts\python.exe"
@@ -125,16 +109,13 @@ $env:INDEXA_CORE_ARGS = "-m indexa.api"
 cargo run
 ```
 
-The environment, the ready line, the token, and the stdin handshake are identical
-either way, so development runs the same process that ships, minus PyInstaller.
+环境变量、就绪行、令牌与 stdin 握手在两种情况下完全相同，因此开发运行的也是发布时
+相同的进程，只是少了 PyInstaller。
 
-## What is not here yet
+## 尚未包含的内容
 
-- The real interface. `ui/index.html` is a placeholder; the vertical slice (G4)
-  brings the Vue renderer.
-- Bundling the frozen sidecar into the installer and signing it (G5).
-- Log capture. The core inherits the shell's stderr; a rotating local log is
-  product work.
-- Crash reporting. The supervisor reports a failure to the window; it does not
-  persist a diagnostic bundle.
-- A Windows service or tray mode. Both are out of MVP-0 scope.
+- 真实界面。`ui/index.html` 是占位；垂直切片（G4）引入 Vue 渲染器。
+- 把冻结 sidecar 打包进安装包并签名（G5）。
+- 日志捕获。核心继承外壳的 stderr；滚动本地日志属于产品工作。
+- 崩溃报告。监督器向窗口报告失败；它不持久化诊断包。
+- Windows 服务或托盘模式。二者都不在 MVP-0 范围内。

@@ -1,138 +1,126 @@
 # Schema v1
 
-- **Status:** implemented 2026-12-02 on `main`
-- **Source of truth:** [`src/indexa/storage/migrations/0001_schema_v1.sql`](../src/indexa/storage/migrations/0001_schema_v1.sql)
-- **Gates:** G3 Engineering base
+- **状态：** 已于 2026-12-02 在 `main` 上实现
+- **事实来源：** [`src/indexa/storage/migrations/0001_schema_v1.sql`](../src/indexa/storage/migrations/0001_schema_v1.sql)
+- **关卡：** G3 工程基础
 
-Schema v1 turns the accepted data-model decisions into tables, keys, and
-constraints. It is the first application code in the repository.
+Schema v1 把已接受的数据模型决策转化为表、键与约束。它是仓库中的第一批应用代码。
 
-## How it is applied and checked
+## 如何应用与检查
 
 ```powershell
 uv sync --locked
 uv run pytest
 ```
 
-The migration runner applies numbered `.sql` files forward only, records each
-version with a SHA-256 checksum in `schema_migrations`, and refuses to start if an
-already-applied migration was edited.
+迁移执行器只向前应用带编号的 `.sql` 文件，在 `schema_migrations` 中以 SHA-256 校验和
+记录每个版本，并在已应用的迁移被编辑时拒绝启动。
 
-At startup and in CI, the schema audit introspects `sqlite_master` and fails on any
-isolation violation. It checks the database that exists, not the migration text, so
-anything a future migration adds is audited too.
+在启动时和 CI 中，schema 审计会内省 `sqlite_master`，并在任何隔离违规时失败。它检查
+的是实际存在的数据库，而不是迁移文本，因此未来迁移添加的任何内容也会被审计。
 
-## Additive migrations
+## 增量迁移
 
-- `0002_ingest_observations.sql` — adds nullable `size_bytes` and `mtime_ns` to
-  `source_locations`, so a manual rescan can skip hashing a file whose metadata is
-  unchanged. No table or constraint changes; the audit covers the table unchanged.
+- `0002_ingest_observations.sql`——为 `source_locations` 增加可空的 `size_bytes` 与
+  `mtime_ns`，使手动重扫可以跳过对元数据未变化文件的哈希。没有表或约束变化；审计对
+  该表保持原样覆盖。
 
-## Tables
+## 表
 
-| Group | Tables | ADR |
+| 分组 | 表 | ADR |
 |---|---|---|
-| Tenancy | `tenants`, `principals` | 012 |
-| Knowledge Base | `knowledge_bases` | 002, 012 |
-| Identity chain | `sources`, `source_locations`, `documents`, `content_versions`, `extractions` | 004 |
-| Index | `index_generations`, `chunks`, `index_outbox` | 008 |
-| Deduplication | `content_blobs` | 002 |
-| Claims | `claims`, `evidence_spans`, `claim_occurrences`, `claim_evidence_spans`, `claim_evidence_claims`, `claim_relations`, `inference_steps` | 007 |
-| Artifacts | `artifacts`, `artifact_versions`, `artifact_claims`, `verifications` | 007 |
-| Audit | `audit_events` | 012 |
-| Infrastructure | `schema_migrations` | — |
+| 多租户 | `tenants`、`principals` | 012 |
+| 知识库 | `knowledge_bases` | 002、012 |
+| 标识链 | `sources`、`source_locations`、`documents`、`content_versions`、`extractions` | 004 |
+| 索引 | `index_generations`、`chunks`、`index_outbox` | 008 |
+| 去重 | `content_blobs` | 002 |
+| Claim | `claims`、`evidence_spans`、`claim_occurrences`、`claim_evidence_spans`、`claim_evidence_claims`、`claim_relations`、`inference_steps` | 007 |
+| 产物 | `artifacts`、`artifact_versions`、`artifact_claims`、`verifications` | 007 |
+| 审计 | `audit_events` | 012 |
+| 基础设施 | `schema_migrations` | — |
 
-Every table is `STRICT`. Every table that holds Knowledge Base data carries
-`tenant_id` and `kb_id`, and every reference to it is a composite foreign key over
-both columns.
+每张表都是 `STRICT`。每张承载知识库数据的表都携带 `tenant_id` 与 `kb_id`，对它的每个
+引用都是覆盖这两列的复合外键。
 
-## Enforcement matrix
+## 强制矩阵
 
-Structural means the database rejects the operation. Audited means CI and startup
-check it. Deferred means the constraint needs code that does not exist yet.
+“结构性”表示数据库拒绝该操作。“已审计”表示 CI 与启动时检查它。“延后”表示约束需要
+的代码尚不存在。
 
-| Invariant | Enforcement |
+| 不变量 | 强制方式 |
 |---|---|
-| ADR-002 I1 — every user-data table has `kb_id NOT NULL` | Audited (`schema_audit`) |
-| ADR-002 I2 — every reference includes `kb_id` in a composite FK | Structural + audited |
-| ADR-002 I3 — every repository method requires a `Scope` | Structural (`ScopedRepository` has no unscoped constructor) + audited (`test_repositories`) |
-| ADR-002 I4 — SQL exists only in `storage/` | Audited (`test_sql_confinement`) |
-| ADR-002 I5 — cross-KB references impossible | Structural (`test_isolation`) |
-| ADR-002 I6 — deduplication never crosses KBs | Structural (`content_blobs` key) |
-| ADR-002 I7 — export and deletion are scoped | Deferred |
-| ADR-002 I8 — errors do not reveal other KBs | Deferred |
-| ADR-007 C1 — AI claim records model and prompt version | Structural (`CHECK`) |
-| ADR-007 C3, C9 — evidence anchors an immutable extraction; referenced evidence cannot be deleted | Structural (`ON DELETE RESTRICT`) |
-| ADR-007 C4 — a generated claim is never rendered as a source claim | Structural (trigger on `artifact_claims`) |
-| ADR-007 C7 — artifact versions are immutable | Structural (trigger allows only `is_stale`) |
-| ADR-007 C8 — claim, evidence, and artifact share a KB | Structural (composite FKs) |
-| ADR-007 C2 — every source claim has an occurrence | Deferred (needs the ingestion order) |
-| ADR-007 C5 — contradictions are explicit | Deferred (policy, not schema) |
-| ADR-007 C6 — multi-hop conclusions have an inference step | Deferred (needs the generation pipeline) |
-| ADR-007 C10 — every published citation has a verification | Deferred (needs the rendering gate) |
-| ADR-008 S2 — every outbox row carries `kb_id` and `generation_id` | Structural |
-| ADR-008 S3 — deterministic point ids | Deferred (code, not schema) |
-| ADR-008 S5 — queries read only the active generation | Structural (partial unique index + `CHECK (is_active = 0 OR state = 'ready')`) |
-| ADR-008 S1, S4, S6, S7, S8 — commit ordering, idempotency, rebuild, reconciliation, dead letters | Deferred (worker) |
-| ADR-012 — tenant boundary and principal identity | Structural + audited |
+| ADR-002 I1——每张用户数据表都有 `kb_id NOT NULL` | 已审计（`schema_audit`） |
+| ADR-002 I2——每个引用在复合外键中包含 `kb_id` | 结构性 + 已审计 |
+| ADR-002 I3——每个仓储方法都要求 `Scope` | 结构性（`ScopedRepository` 无无作用域构造函数）+ 已审计（`test_repositories`） |
+| ADR-002 I4——SQL 只存在于 `storage/` | 已审计（`test_sql_confinement`） |
+| ADR-002 I5——跨知识库引用不可能 | 结构性（`test_isolation`） |
+| ADR-002 I6——去重绝不跨知识库 | 结构性（`content_blobs` 键） |
+| ADR-002 I7——导出与删除带作用域 | 延后 |
+| ADR-002 I8——错误不泄露其他知识库 | 延后 |
+| ADR-007 C1——AI claim 记录模型与提示版本 | 结构性（`CHECK`） |
+| ADR-007 C3、C9——证据锚定不可变 extraction；被引用证据不可删除 | 结构性（`ON DELETE RESTRICT`） |
+| ADR-007 C4——生成的 claim 绝不作为来源 claim 呈现 | 结构性（`artifact_claims` 上的触发器） |
+| ADR-007 C7——产物版本不可变 | 结构性（触发器只允许改 `is_stale`） |
+| ADR-007 C8——claim、证据与产物共享同一知识库 | 结构性（复合外键） |
+| ADR-007 C2——每个来源 claim 都有出现记录 | 延后（需要摄取顺序） |
+| ADR-007 C5——矛盾是显式的 | 延后（策略，不是 schema） |
+| ADR-007 C6——多跳结论有推理步骤 | 延后（需要生成流水线） |
+| ADR-007 C10——每条已发布引用都有校验 | 延后（需要渲染门禁） |
+| ADR-008 S2——每个 outbox 行携带 `kb_id` 与 `generation_id` | 结构性 |
+| ADR-008 S3——确定性 point ID | 延后（代码，不是 schema） |
+| ADR-008 S5——查询只读取活跃 generation | 结构性（部分唯一索引 + `CHECK (is_active = 0 OR state = 'ready')`） |
+| ADR-008 S1、S4、S6、S7、S8——提交顺序、幂等、重建、对账、死信 | 延后（worker） |
+| ADR-012——租户边界与 principal 身份 | 结构性 + 已审计 |
 
-## Decisions taken while writing schema v1
+## 编写 schema v1 时做出的决策
 
-These are choices the ADRs left open or could not express. Each is visible in the
-migration file with a comment.
+这些是 ADR 留空或无法表达的取舍。每项都在迁移文件中以注释可见。
 
-1. **Source location uniqueness** — ADR-004 says both "only one row per Source is
-   current" and "hard links: one Source with several current locations". The schema
-   makes uniqueness per path and allows several current rows per Source. Resolved by
-   [ADR-014](adr/0014-source-location-uniqueness.md).
-2. **`content_versions` belongs to both a Source and a Document.** ADR-004 draws
-   it under Source; multi-document containers require a per-document version. Both
-   foreign keys exist and a composite key pins the document to its source, so the
-   two can never disagree.
-3. **`index_outbox` carries `tenant_id`.** ADR-008's DDL predates ADR-012, which
-   requires a tenant on every scoped table.
-4. **`audit_events` is tenant-scoped, not KB-scoped.** A KB deletion is itself an
-   audit event, so `kb_id` is nullable and carries no foreign key.
-5. **Deleting a Knowledge Base is two-phase.** The outbox cascades from
-   `knowledge_bases`; deleting rows first would discard a pending `drop_collection`
-   event and leak the Qdrant collection.
-6. **`grants`, `roles`, `tenant_memberships`, and `jobs` are not in schema v1.**
-   The first three are Server Edition (ADR-012); `jobs` belongs to the ingestion
-   pipeline and will be designed with it. Adding a table later is a forward
-   migration; adding `tenant_id` to twenty existing tables is not, which is why the
-   tenancy columns are reserved now and these tables are not.
+1. **来源位置唯一性**——ADR-004 同时说“每个 Source 只有一行是当前行”和“硬链接：一个
+   Source 拥有多个当前位置”。Schema 按路径实现唯一性，并允许一个 Source 有多个当前行。
+   由 [ADR-014](adr/0014-source-location-uniqueness.md) 解决。
+2. **`content_versions` 同时属于一个 Source 和一个 Document。** ADR-004 把它画在 Source
+   之下；多文档容器需要按文档的版本。两个外键都存在，复合键把文档固定到其来源，因此
+   二者永远不会不一致。
+3. **`index_outbox` 携带 `tenant_id`。** ADR-008 的 DDL 早于 ADR-012，而 ADR-012 要求
+   每张受作用域约束的表都有租户。
+4. **`audit_events` 按租户限定，而不是按知识库限定。** 删除知识库本身就是一条审计
+   事件，因此 `kb_id` 可空且不携带外键。
+5. **删除知识库分两阶段。** outbox 从 `knowledge_bases` 级联；先删除行会丢弃待处理的
+   `drop_collection` 事件并泄漏 Qdrant collection。
+6. **`grants`、`roles`、`tenant_memberships` 与 `jobs` 不在 schema v1 中。** 前三个属于
+   服务器版（ADR-012）；`jobs` 属于摄取流水线，将随它一起设计。以后添加表是向前迁移；
+   向二十张已有表添加 `tenant_id` 则不是——这就是现在预留多租户列而不添加这些表的
+   原因。
 
-## Repository layer
+## 仓储层
 
-`indexa.storage.repositories` binds every read to a scope. The isolation guarantee
-comes from the class shape rather than from each method remembering a predicate:
+`indexa.storage.repositories` 将每次读取绑定到作用域。隔离保证来自类的形态，而不是每个
+方法各自记得加谓词：
 
-- Constructing a repository without a real scope raises.
-- Every read goes through `_select`, which prepends `tenant_id = ? AND kb_id = ?`.
-  A subclass cannot return another KB's rows without bypassing the base class.
-- A test fails the build if a concrete repository calls `.execute(` itself.
+- 不使用真实作用域构造仓储会抛错。
+- 每次读取都经过 `_select`，它在前面加上 `tenant_id = ? AND kb_id = ?`。子类不绕过基类
+  就无法返回另一个知识库的行。
+- 如果具体仓储自行调用 `.execute(`，测试会让构建失败。
 
-There are two bases. `ScopedRepository` takes a `Scope(tenant_id, kb_id,
-principal_id)` and is what almost everything uses. `TenantScopedRepository` takes a
-`TenantScope(tenant_id, principal_id)` and exists for `knowledge_bases`, which has
-no `kb_id` column because it is the thing KB scoping points at.
+有两个基类。`ScopedRepository` 接收 `Scope(tenant_id, kb_id, principal_id)`，几乎所有
+地方都使用它。`TenantScopedRepository` 接收 `TenantScope(tenant_id, principal_id)`，
+供 `knowledge_bases` 使用——它没有 `kb_id` 列，因为知识库作用域指向的正是它。
 
-Schema v1 ships `KnowledgeBaseRepository`, `SourceRepository`,
-`DocumentRepository`, and `EvidenceRepository`. `EvidenceRepository.resolve` joins
-an anchor to its extraction, document, and source in one scoped read; it is the
-storage half of the citation-resolution endpoint. Write methods arrive with the
-ingestion service that owns their transaction boundaries; adding them now would fix
-a shape before the caller exists.
+Schema v1 提供 `KnowledgeBaseRepository`、`SourceRepository`、`DocumentRepository` 与
+`EvidenceRepository`。`EvidenceRepository.resolve` 在一次带作用域的读取中把锚点连接到
+其 extraction、文档与来源；它是引用解析端点的存储半边。写入方法将随拥有其事务边界的
+摄取服务一起到来；现在添加它们会在调用方存在之前固定一种形态。
 
-## Not yet implemented
+## 尚未实现
 
-Schema v1 and the repository base are one part of G3. Still open in G3:
+Schema v1 与仓储基类是 G3 的一部分。G3 中仍未完成：
 
-- Write paths on the repositories, with the ingestion service that owns them.
-- Migration tests against a real pre-v1 database — there is no earlier version yet,
-  so the test suite covers apply, idempotency, checksum drift, and rollback.
-- The evaluation harness from ADR-011.
+- 仓储上的写入路径，以及拥有它们的摄取服务。
+- 针对真实 v1 之前数据库的迁移测试——目前还没有更早版本，因此测试套件覆盖应用、
+  幂等、校验和漂移与回滚。
+- ADR-011 的评测工具。
 
-OpenAPI v1 and the service boundary are implemented; see [API v1](api-v1.md) and
-[ADR-015](adr/0015-local-service-boundary.md). Sidecar supervision is implemented;
-see [Desktop supervision](desktop-supervision.md).
+OpenAPI v1 与服务边界已经实现；见 [API v1](api-v1.md) 与
+[ADR-015](adr/0015-local-service-boundary.md)。Sidecar 监督已经实现；见
+[桌面监督](desktop-supervision.md)。

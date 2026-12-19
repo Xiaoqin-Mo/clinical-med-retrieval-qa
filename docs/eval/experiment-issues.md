@@ -1,16 +1,15 @@
-# Post-G4 Experiment Issue Drafts
+# G4 之后的实验议题草案
 
-- **Status:** Drafts — not opened
-- **Date:** 2026-12-19
-- **Plan:** [experiment plan](experiment-plan.md)
-- **How to use:** one section per issue. Paste the title into the issue title, the
-  labels into the label field, and the body into the description. Every issue links
-  to the gate tracking issue (#9) and is opened **after G4 closes**; none is a G4
-  exit criterion.
+- **状态：** 草案——尚未开启
+- **日期：** 2026-12-19
+- **计划：** [实验计划](experiment-plan.md)
+- **使用方法：** 每个议题一节。把标题粘贴到议题标题中，把标签粘贴到标签字段，把正文粘贴
+  到描述。每个议题都链接到关卡追踪议题（#9），并在 **G4 关闭之后**开启；没有一个是
+  G4 的退出标准。
 
-## Draft 1 — `[Decision] Define post-G4 experiment arms and stability metrics (ADR-017)`
+## 草案 1 — `[Decision] Define post-G4 experiment arms and stability metrics (ADR-017)`
 
-**Labels:** `decision`, `quality`
+**标签：** `decision`、`quality`
 
 ```markdown
 ## Context
@@ -45,9 +44,9 @@ ablation arms are evaluation-only and never reachable from the shipped product.
 - Related: #9.
 ```
 
-## Draft 2 — `[Eval] Run the agreement (κ) protocol on the G4 run-1 overlap sample`
+## 草案 2 — `[Eval] Run the agreement (κ) protocol on the G4 run-1 overlap sample`
 
-**Labels:** `quality`
+**标签：** `quality`
 
 ```markdown
 ## Context
@@ -85,9 +84,9 @@ agreement figure.
 - Related: #9.
 ```
 
-## Draft 3 — `[Eval] Retrieval baselines by stratum: dense, sparse, hybrid, hybrid+rerank`
+## 草案 3 — `[Eval] Retrieval baselines by stratum: dense, sparse, hybrid, hybrid+rerank`
 
-**Labels:** `quality`
+**标签：** `quality`
 
 ```markdown
 ## Context
@@ -121,9 +120,9 @@ numbers (14–48 s per query on the reference CPU) rather than omitted.
 - Related: #9; plan: `docs/eval/experiment-plan.md` §3 E1.
 ```
 
-## Draft 4 — `[Eval] Citation-representation baselines: anchor vs chunk ID vs page/section vs quote-only`
+## 草案 4 — `[Eval] Citation-representation baselines: anchor vs chunk ID vs page/section vs quote-only`
 
-**Labels:** `quality`
+**标签：** `quality`
 
 ```markdown
 ## Context
@@ -153,9 +152,9 @@ under the E4 events.
 - Related: #9; plan: `docs/eval/experiment-plan.md` §3 E2.
 ```
 
-## Draft 5 — `[Eval] Stability: stale citation survival across source change, re-parse, and re-index`
+## 草案 5 — `[Eval] Stability: stale citation survival across source change, re-parse, and re-index`
 
-**Labels:** `quality`
+**标签：** `quality`
 
 ```markdown
 ## Context
@@ -186,9 +185,9 @@ exception is a finding.
 - Related: #9; plan: `docs/eval/experiment-plan.md` §3 E4.
 ```
 
-## Draft 6 — `[Eval] Pipeline ablations: origin separation and verification gate`
+## 草案 6 — `[Eval] Pipeline ablations: origin separation and verification gate`
 
-**Labels:** `quality`
+**标签：** `quality`
 
 ```markdown
 ## Context
@@ -225,9 +224,9 @@ are unchanged (ADR-007 invariants C4 and C10 in particular).
 - Related: #9; plan: `docs/eval/experiment-plan.md` §3 E3.
 ```
 
-## Draft 7 — `[Eval] Human evaluation on the held-out split (post-G4 milestone)`
+## 草案 7 — `[Eval] Human evaluation on the held-out split (post-G4 milestone)`
 
-**Labels:** `quality`
+**标签：** `quality`
 
 ```markdown
 ## Context

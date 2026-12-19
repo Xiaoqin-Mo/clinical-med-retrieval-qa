@@ -1,167 +1,138 @@
-# ADR-012: Server Tenancy Evolution
+# ADR-012: 服务器版多租户演进
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#8](https://github.com/BerryUIKI/Indexa/issues/8)
-- **Related:** ADR-002 (KB metadata isolation), ADR-007 (Claim–Evidence), ADR-011 (evaluation)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#8](https://github.com/BerryUIKI/Indexa/issues/8)
+- **相关：** ADR-002（知识库元数据隔离）、ADR-007（Claim–Evidence）、ADR-011（评测）
 
-## Context
+## 背景
 
-The desktop product is single-user. The Server Edition will be multi-tenant: one
-deployment serves multiple organizations, each with users, Knowledge Bases, and
-permissions.
+桌面产品是单用户的。服务器版将支持多租户：一次部署服务多个组织，每个组织拥有用户、
+知识库与权限。
 
-The current schema decisions (ADR-002) scope data by `kb_id`. That is sufficient
-for a single-user desktop, but it does not express the boundary above the
-Knowledge Base: a tenant. Adding a tenant column later would require:
+当前的 schema 决策（ADR-002）按 `kb_id` 限定数据作用域。这对单用户桌面来说足够，但它
+没有表达知识库之上的边界：租户。以后再增加租户列将需要：
 
-- a table rebuild in SQLite for every scoped table,
-- backfilling every row,
-- rebuilding composite keys and indexes,
-- re-validating every foreign key and query,
-- a full index rebuild.
+- 在 SQLite 中为每张受作用域约束的表重建表，
+- 回填每一行，
+- 重建复合键与索引，
+- 重新验证每个外键与查询，
+- 完整重建索引。
 
-The product also needs an auditable actor for Agent actions, deletions, exports,
-and cross-KB grants. That actor does not exist in the desktop model today.
+产品还需要一个可审计的操作者，用于 Agent 操作、删除、导出与跨知识库授权。该操作者在
+今天的桌面模型中不存在。
 
-Two questions must be separated:
+必须区分两个问题：
 
-1. **Tenant isolation** — which organization owns this data?
-2. **Principal identity** — who performed this action?
+1. **租户隔离**——这份数据归哪个组织所有？
+2. **Principal 身份**——谁执行了这个操作？
 
-Conflating them leads either to a weak tenant boundary or to a principal column
-on every content row, which adds cost without improving isolation.
+把它们混为一谈，要么导致薄弱的租户边界，要么导致在每行内容上都加 principal 列，
+增加成本却不改善隔离。
 
-## Decision
+## 决策
 
-Reserve the tenancy and principal model now, without implementing multi-user
-authentication in the MVP.
+现在就预留多租户与 principal 模型，但不在 MVP 中实现多用户认证。
 
-### Tenant boundary
+### 租户边界
 
-1. Add `tenants(id, name, created_at)`.
-2. Every Knowledge Base belongs to exactly one tenant. The Knowledge Base table
-   uses a composite key `(tenant_id, id)`.
-3. Every scoped table carries `tenant_id TEXT NOT NULL` in addition to `kb_id`.
-4. References use composite foreign keys that include both `tenant_id` and
-   `kb_id`, so a row cannot point at a Knowledge Base in another tenant.
-5. The desktop application uses a fixed tenant id `local`; the desktop is a
-   single-tenant deployment.
-6. Cross-tenant access is prohibited. There is no tenant-switching UI and no
-   cross-tenant grant in the MVP.
+1. 增加 `tenants(id, name, created_at)`。
+2. 每个知识库恰好属于一个租户。知识库表使用复合键 `(tenant_id, id)`。
+3. 每张受作用域约束的表在 `kb_id` 之外还携带 `tenant_id TEXT NOT NULL`。
+4. 引用使用同时包含 `tenant_id` 与 `kb_id` 的复合外键，因此一行不能指向另一个租户的
+   知识库。
+5. 桌面应用使用固定租户 ID `local`；桌面就是单租户部署。
+6. 禁止跨租户访问。MVP 中没有切换租户的 UI，也没有跨租户授权。
 
-### Principal identity
+### Principal 身份
 
-1. Add `principals(id, tenant_id, kind, display_name, created_at)`.
-2. `principal_id` is recorded on ownership and provenance fields:
-   - `created_by`, `updated_by` on user-editable records,
-   - `audit_events.actor_id`,
-   - `artifacts.created_by`,
-   - `grants.granted_by`.
-3. `principal_id` is **not** added to every content row. Chunks, vectors, and
-   extractions are derived data and do not need an actor column; their
-   provenance comes from the Source, Document, and Artifact that own them.
-4. The desktop uses one fixed principal, `local-user`. The value is not
-   user-editable and is not an authentication claim.
+1. 增加 `principals(id, tenant_id, kind, display_name, created_at)`。
+2. 在归属与来源字段上记录 `principal_id`：
+   - 用户可编辑记录上的 `created_by`、`updated_by`，
+   - `audit_events.actor_id`，
+   - `artifacts.created_by`，
+   - `grants.granted_by`。
+3. `principal_id` **不**加到每行内容上。chunk、向量与 extraction 是派生数据，不需要
+   操作者列；它们的来源来自拥有它们的 Source、Document 与 Artifact。
+4. 桌面使用一个固定 principal `local-user`。该值不可由用户编辑，也不是认证声明。
 
-### Scope
+### 作用域
 
-1. Every repository and service operation takes an explicit
-   `Scope(tenant_id, kb_id, principal_id)`.
-2. The storage layer writes `tenant_id` and validates that the `kb_id` belongs
-   to it.
-3. The retrieval gateway and vector adapter receive the same scope; a search
-   cannot omit the tenant.
-4. The ingestion worker validates the tenant and KB before applying any job.
+1. 每个仓储与服务操作都接收显式 `Scope(tenant_id, kb_id, principal_id)`。
+2. 存储层写入 `tenant_id` 并校验 `kb_id` 属于该租户。
+3. 检索网关与向量适配器接收相同作用域；搜索不能省略租户。
+4. 摄取 worker 在应用任何作业之前校验租户与知识库。
 
-### Server Edition (not in MVP)
+### 服务器版（不在 MVP 中）
 
-1. Add tenant membership and roles (`tenant_memberships`, `roles`,
-   `role_assignments`).
-2. Add authentication; `principal_id` becomes a real authenticated user or
-   service principal.
-3. Add PostgreSQL row-level security with `SET LOCAL app.tenant_id` as a second
-   line of defense.
-4. Partition object storage and vector collections by tenant/KB.
-5. Keep the desktop and server code paths identical below the assembly layer;
-   only the scope source and auth middleware differ.
+1. 增加租户成员与角色（`tenant_memberships`、`roles`、`role_assignments`）。
+2. 增加认证；`principal_id` 变为真实的已认证用户或服务 principal。
+3. 增加 PostgreSQL 行级安全，以 `SET LOCAL app.tenant_id` 作为第二道防线。
+4. 按租户/知识库对对象存储与向量 collection 分区。
+5. 在装配层之下，桌面与服务器的代码路径保持完全相同；只有作用域来源与认证中间件不同。
 
-## Rationale
+## 理由
 
-- The tenant boundary is cheaper to reserve now than to retrofit into every
-  table and index later.
-- Composite keys make cross-tenant references impossible at the schema level,
-  matching the ADR-002 approach for Knowledge Bases.
-- `principal_id` is placed where it is auditable and useful, not on derived
-  content where it adds cost without isolation value.
-- The desktop remains single-user and simple: fixed tenant and principal values,
-  no login, no membership management.
-- The Server Edition can reuse the same schema and ports; tenancy becomes an
-  assembly and authorization concern, not a data-model rewrite.
+- 现在预留租户边界的成本低于以后改造每张表与索引。
+- 复合键在 schema 层面使跨租户引用不可能发生，与 ADR-002 对知识库的做法一致。
+- `principal_id` 放在可审计且有用的地方，而不是放在派生内容上增加成本却没有隔离价值。
+- 桌面保持单用户且简单：固定的租户与 principal 值，无登录，无成员管理。
+- 服务器版可以复用相同的 schema 与端口；多租户成为装配与授权关注点，而不是数据模型
+  重写。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**Defer tenancy until the Server Edition.** Simpler now, but requires rebuilding
-every scoped table, backfilling rows, and rebuilding indexes. Rejected because
-the migration is expensive and risks breaking citation and version integrity.
+**把多租户延后到服务器版。** 现在更简单，但需要重建每张受作用域约束的表、回填行并
+重建索引。否决，因为迁移成本高且可能破坏引用与版本完整性。
 
-**Implement full multi-user authentication now.** Not required for the desktop
-MVP and would add login, sessions, memberships, roles, and recovery flows before
-the core product works. Rejected for MVP-0.
+**现在实现完整的用户多用户认证。** 桌面 MVP 不需要，会在核心产品可用之前增加登录、
+会话、成员关系、角色与恢复流程。MVP-0 阶段否决。
 
-**One database per tenant.** Provides physical isolation but repeats the
-migration and connection problems of database-per-KB, and the desktop does not
-need it. Rejected as the default; it remains an optional deployment mode.
+**每个租户一个数据库。** 提供物理隔离，但重复了每知识库一个数据库的迁移与连接问题，
+而且桌面不需要。不作为默认否决；它仍是一种可选的部署模式。
 
-**Add `principal_id` to every row.** Rejected: derived chunks and vectors do not
-benefit, and the storage cost and write complexity are unnecessary.
+**给每行都加 `principal_id`。** 否决：派生的 chunk 与向量不会受益，存储成本与写入
+复杂度不必要。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- The tenant boundary exists before the first schema is created.
-- Cross-tenant references are rejected by composite foreign keys.
-- Audit and ownership fields have a stable principal identity.
-- Server Edition is a migration of authentication and RLS, not a schema rewrite.
-- Desktop behavior is unchanged: one tenant, one principal, no login.
+- 租户边界在创建第一版 schema 之前就存在。
+- 跨租户引用被复合外键拒绝。
+- 审计与归属字段有稳定的 principal 身份。
+- 服务器版是认证与 RLS 的迁移，不是 schema 重写。
+- 桌面行为不变：一个租户、一个 principal、无登录。
 
-### Negative
+### 负面
 
-- Every scoped table carries an extra `tenant_id` column and participates in
-  composite keys.
-- The desktop must not expose the fixed tenant/principal as user-editable
-  settings.
-- A false sense of security is possible if the team treats the reserved fields
-  as authentication; documentation and tests must be explicit.
-- Server Edition still requires authentication, membership, and RLS work.
+- 每张受作用域约束的表都携带额外的 `tenant_id` 列，并参与复合键。
+- 桌面不得把固定的租户/principal 暴露为用户可编辑设置。
+- 如果团队把预留字段当作认证，可能产生虚假的安全感；文档与测试必须明确这一点。
+- 服务器版仍然需要认证、成员关系与 RLS 工作。
 
-## Verification
+## 验证
 
-1. Schema audit: every scoped table has both `tenant_id` and `kb_id`, and every
-   KB reference uses a composite key that includes both.
-2. Cross-tenant test: inserting a child row whose `tenant_id` differs from its
-   Knowledge Base's tenant is rejected.
-3. Scope test: constructing a repository without a tenant fails; there is no
-   tenant-less query path.
-4. Desktop test: all rows use the fixed `local` tenant and `local-user`
-   principal; no login is required.
-5. Audit test: Agent actions, deletions, exports, and grants record the
-   principal.
-6. Server dry run (later): a second tenant cannot read the first tenant's data
-   through any surface, including search, export, and logs.
+1. Schema 审计：每张受作用域约束的表同时有 `tenant_id` 与 `kb_id`，且每个知识库引用
+   使用同时包含两者的复合键。
+2. 跨租户测试：插入 `tenant_id` 与其知识库租户不同的子行会被拒绝。
+3. 作用域测试：不带租户构造仓储会失败；不存在无租户的查询路径。
+4. 桌面测试：所有行都使用固定 `local` 租户与 `local-user` principal；不需要登录。
+5. 审计测试：Agent 操作、删除、导出与授权都记录 principal。
+6. 服务器演练（以后）：第二个租户不能通过任何暴露面（包括搜索、导出与日志）读取第一个
+   租户的数据。
 
-## Open questions
+## 未决问题
 
-1. Should `tenant_id` be a stable string (`local`, UUID) or a numeric id? The
-   current decision uses TEXT for portability.
-2. Should the desktop principal be a fixed string or a generated per-install
-   UUID? A generated UUID improves audit uniqueness but complicates reset and
-   migration.
-3. Which tables require `created_by`/`updated_by` versus only audit events?
-4. What is the RLS policy shape for server-side reads and writes?
-5. How should tenant deletion and export work, and who may authorize them?
+1. `tenant_id` 应为稳定字符串（`local`、UUID）还是数字 ID？当前决策使用 TEXT 以获得
+   可移植性。
+2. 桌面 principal 应为固定字符串还是每次安装生成的 UUID？生成的 UUID 提高审计唯一性，
+   但使重置与迁移复杂化。
+3. 哪些表需要 `created_by`/`updated_by`，而哪些只需要审计事件？
+4. 服务端读写所用的 RLS 策略形态是什么？
+5. 租户删除与导出应如何工作，谁有权授权？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #8. This decision is binding for schema v1; changes require a superseding ADR.
+由产品负责人在议题 #8 中于 2026-12-01 接受。本决策对 schema v1 具有约束力；修改需要
+新的取代 ADR。

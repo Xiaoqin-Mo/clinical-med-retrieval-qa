@@ -1,224 +1,190 @@
-# Annotation Guide — Corpus v1
+# 标注指南 — 语料 v1
 
-- **Version:** 1 (frozen 2026-12-03)
-- **Scope:** corpus `v1`, gold `v1`, MVP-0 metrics (ADR-011 §2)
-- **Owner:** the product owner is the accountable annotator (ADR-011 §3.1)
+- **版本：** 1（2026-12-03 冻结）
+- **范围：** 语料 `v1`、gold `v1`、MVP-0 指标（ADR-011 §2）
+- **负责人：** 产品负责人是问责标注者（ADR-011 §3.1）
 
-This guide defines the labels that CIT-2, CIT-3, CIT-4, and CIT-5 depend on. It is
-frozen with the corpus version: changing a rule means writing corpus `v2` and
-re-baselining everything, because a silently relaxed rubric is how a score
-improves without the product improving (ADR-011 §3.2).
+本指南定义 CIT-2、CIT-3、CIT-4 与 CIT-5 所依赖的标签。它随语料版本一起冻结：修改规则
+意味着编写语料 `v2` 并重新建立全部基线，因为悄悄放宽的评分标准会让分数变好而产品没有
+变好（ADR-011 §3.2）。
 
-Read §1–§3 before writing a query. Read §4–§6 before labelling an answer.
+在编写查询之前先读 §1–§3。在标注回答之前先读 §4–§6。
 
-## 1. What gets annotated
+## 1. 标注什么
 
-| Artefact | Count | File |
+| 产物 | 数量 | 文件 |
 |---|---|---|
-| Source claims | 175 | `eval/gold/v2/claims.jsonl` |
-| Queries | 60 (36 dev, 24 held-out) | `eval/gold/v2/queries-dev.jsonl`, `queries-heldout.jsonl` |
-| Citation judgements | per answer | separate file, one record per citation |
-| Sentence judgements | per factual sentence | separate file, one record per sentence |
+| 来源 claim | 175 | `eval/gold/v2/claims.jsonl` |
+| 查询 | 60（36 开发、24 留出） | `eval/gold/v2/queries-dev.jsonl`、`queries-heldout.jsonl` |
+| 引用判断 | 每个回答 | 单独文件，每条引用一条记录 |
+| 句子判断 | 每个事实性句子 | 单独文件，每个句子一条记录 |
 
-Every span is a pair of character offsets into the document's extraction text,
-counted in Unicode code points, plus the SHA-256 of the exact substring. A span
-whose hash does not match the document is a hard validation error. Re-hash after
-any edit; never hand-write a hash.
+每个 span 是一对指向文档提取文本的字符偏移（以 Unicode 码点计数），加上该精确子串的
+SHA-256。哈希与文档不匹配的 span 是硬性校验错误。任何编辑之后都重新计算哈希；绝不
+手写哈希。
 
-Gold `v2` (ADR-016) holds 150 claims and 50 queries anchored in the synthetic
-slice plus 25 claims and 10 queries anchored in the five public Markdown chapters.
-The fifteen public PDFs are still corpus content without gold spans: a span needs
-a document's extraction text, and that arrives with the parsing stack at G4. Their
-annotations land as gold `v3`.
+Gold `v2`（ADR-016）包含锚定在合成切片中的 150 条 claim 与 50 条查询，以及锚定在五篇
+公开 Markdown 章节中的 25 条 claim 与 10 条查询。十五篇公开 PDF 仍然是没有金标准 span
+的语料内容：span 需要文档的提取文本，而那要等 G4 的解析技术栈。它们的标注将落在
+gold `v3`。
 
-Gold versions move independently of corpus versions. The documents are unchanged,
-so `eval/corpus/v1` still names them; `GOLD_VERSION` in `gold.py` names the
-annotations the harness reads. A run file records both.
+金标准版本独立于语料版本演进。文档没有变化，因此 `eval/corpus/v1` 仍然命名它们；
+`gold.py` 中的 `GOLD_VERSION` 命名评测工具读取的标注。运行文件两者都记录。
 
-## 2. Source claims
+## 2. 来源 claim
 
-A **source claim** is one factual assertion that a reader could cite as evidence
-for an answer. It is normally one sentence. A table row, a figure caption, or a
-single clause of a compound sentence may also be a claim if it can stand alone.
+**来源 claim** 是一条读者可以作为回答证据引用的事实性断言。通常是一个句子。表格行、
+图表说明，或复合句中的一个分句，如果能够独立成义，也可以是 claim。
 
-Annotate:
+标注：
 
-- The minimal span that still reads as a complete assertion, including its final
-  punctuation. Do not include the surrounding paragraph.
-- One claim per assertion. "The unit was commissioned in 2031 and has a mass of
-  412 kilograms" is two claims, not one: split at the comma or conjunction so
-  each span names exactly one fact.
-- `normalized`: lowercase, collapse runs of whitespace to one space, keep digits,
-  identifiers, and proper nouns, drop terminal punctuation. Normalization exists
-  so MVP-1 claim extraction can compare token sets; it is not a paraphrase.
+- 仍能读作完整断言的最小 span，包括其末尾标点。不要包含周围段落。
+- 每条断言一个 claim。“该设备于 2031 年投入使用，质量为 412 千克”是两条 claim，
+  不是一条：在逗号或连词处切分，使每个 span 恰好命名一个事实。
+- `normalized`：转小写，连续空白折叠为一个空格，保留数字、标识符与专有名词，去掉末尾
+  标点。归一化是为了让 MVP-1 的 claim 抽取能比较 token 集合；它不是改写。
 
-Do not annotate:
+不要标注：
 
-- Headings, list labels, and navigation text.
-- Questions, instructions, and boilerplate ("Questions about this entry should
-  be addressed to the documentation desk").
-- The same fact twice because it appears twice. Annotate the occurrence a reader
-  would most likely cite; duplicates inflate the gold set without adding signal.
+- 标题、列表标签与导航文本。
+- 问题、指令与样板文字（“有关本条的疑问请联系文档服务台”）。
+- 因为出现两次而重复标注同一事实。标注读者最有可能引用的那一处；重复条目会增加金
+  标准集却不增加信号。
 
-## 3. Queries
+## 3. 查询
 
-Write every query **before** running the retriever. The query author may read the
-corpus; the author must not read the system's answers while writing queries
-(ADR-011 §3.2).
+在运行检索器**之前**编写每条查询。查询作者可以阅读语料；编写查询时不得阅读系统回答
+（ADR-011 §3.2）。
 
-One query is one self-contained, single-turn question. No "the document above",
-no multi-part questions, no yes/no questions that a coin flip can answer.
+一条查询就是一个自包含的单轮问题。不能有“上面的文档”，不能有多部分问题，也不能是
+靠抛硬币就能答对的是非题。
 
-### Strata
+### 分层
 
-| Stratum | What it tests | Shape |
+| 分层 | 测试内容 | 形态 |
 |---|---|---|
-| Q1 | Single-document factual lookup | One question, one document, one gold span |
-| Q2 | Multi-document aggregation | One question whose answer needs 2–3 documents |
-| Q3 | Exact identifier or rare token | Contains an identifier that appears in exactly one document |
-| Q4 | Semantic paraphrase | Asks the same thing as a gold sentence without reusing its content words |
-| Q5 | Unanswerable from the corpus | Names something the corpus does not contain |
+| Q1 | 单文档事实查询 | 一个问题、一篇文档、一个金标准 span |
+| Q2 | 多文档聚合 | 一个问题，答案需要 2–3 篇文档 |
+| Q3 | 精确标识符或罕见 token | 包含一个恰好只出现在一篇文档中的标识符 |
+| Q4 | 语义改写 | 与某个金标准句子问同一件事，但不复用其内容词 |
+| Q5 | 语料无法回答 | 指名语料中不包含的内容 |
 
-Q3 and Q4 are separate on purpose. A dense-only system fails Q3; a lexical-only
-system fails Q4. Combining them hides which leg is missing (ADR-011 §1.3).
+Q3 与 Q4 刻意分开。纯稠密系统在 Q3 失败；纯词汇系统在 Q4 失败。把它们合并会掩盖缺的是
+哪条腿（ADR-011 §1.3）。
 
-### Graded relevance
+### 分级相关性
 
-Every gold span carries:
+每个金标准 span 携带：
 
-- **2** — the span directly answers the query.
-- **1** — the span is necessary context for the answer but does not answer it
-  alone.
-- **0** — the span is on topic but irrelevant. A 0 is recorded only when it was
-  tempting enough to be worth marking; otherwise omit it.
+- **2** — 该 span 直接回答了查询。
+- **1** — 该 span 是回答的必要上下文，但单独不能回答。
+- **0** — 该 span 主题相关但不相关。只有在其足够诱人、值得标记时才记录 0；否则省略。
 
-Every answerable query has at least one span graded 2. Q5 queries have no spans
-and `unanswerable: true`.
+每条可回答查询至少有一个分级为 2 的 span。Q5 查询没有 span，且 `unanswerable: true`。
 
-"Unanswerable" means **unanswerable from this corpus**, not unknowable. A
-question whose answer is common world knowledge but absent from the corpus is
-Q5. The system must decline rather than answer from memory.
+“无法回答”意味着**从本语料无法回答**，而不是不可知。答案属于常识但语料中没有的问题
+属于 Q5。系统必须拒绝回答，而不是凭记忆作答。
 
-## 4. Citation judgements (CIT-2)
+## 4. 引用判断（CIT-2）
 
-For each citation in an answer, record `supported: true` or `false`.
+对回答中的每条引用，记录 `supported: true` 或 `false`。
 
-`true` when the cited span states the information the sentence attributes to it.
-The annotator's question is: *if I read only this span, would I accept this
-sentence as stated?*
+当被引用 span 陈述了句子归因于它的信息时，为 `true`。标注者的问题是：*如果我仅阅读
+这个 span，我会接受该句子如其所言吗？*
 
-`false` when:
+以下情况为 `false`：
 
-- The span is topically related but does not state the claim.
-- The span states part of a multi-part sentence and the rest is unsupported.
-- The citation points at the correct document but the wrong passage.
-- The span is a restatement of the question rather than evidence for the answer.
+- span 主题相关，但没有陈述该 claim。
+- span 陈述了多部分句子的一部分，其余部分没有支持。
+- 引用指向了正确的文档，但段落错误。
+- span 是对问题的复述，而不是对回答的证据。
 
-Do not judge whether the sentence is true in the world. Judge whether **this
-span supports this sentence**. A true sentence with a wrong citation is not
-supported.
+不要判断句子在世界上是否为真。判断**这个 span 是否支持这个句子**。真实但引用错误的
+句子不受支持。
 
-CIT-2 is reported micro (over all citations, primary) and macro (mean of
-per-answer ratios). An answer that gives no citations has no macro ratio; it is
-CIT-3's failure, not CIT-2's.
+CIT-2 报告微平均（对全部引用计，主指标）与宏平均（各回答比例的平均）。没有给出任何
+引用的回答没有宏平均比例；那是 CIT-3 的失败，不是 CIT-2 的。
 
-## 5. Sentence judgements (CIT-3, CIT-4)
+## 5. 句子判断（CIT-3、CIT-4）
 
-Annotate only the **factual sentences** of an answer. A sentence is factual when
-it asserts something about the world that could be false and would need evidence.
+只标注回答中的**事实性句子**。当句子断言了世界上某件可能为假且需要证据的事情时，它是
+事实性的。
 
-Not factual:
+非事实性：
 
-- Questions, greetings, and closings.
-- Process narration: "I searched three documents", "Here is what I found".
-- The abstention sentence: "The corpus does not contain enough information to
-  answer this."
-- Headings and list labels.
+- 问题、问候与结束语。
+- 过程叙述：“我搜索了三篇文档”、“以下是我找到的内容”。
+- 弃答句：“语料不包含足够信息来回答这个问题。”
+- 标题与列表标签。
 
-For each factual sentence record three labels:
+对每个事实性句子记录三个标签：
 
-- **cited** — at least one citation marker is attached to this sentence.
-- **inferred** — the sentence is explicitly marked as model inference. The
-  marker is fixed by this guide: the sentence begins with `Inference:` (English)
-  or `推断：` (Chinese). Any other wording, or a marker in a different position,
-  does not count. The product must emit exactly this marker for a sentence to be
-  scored as inferred.
-- **supported** — the evidence cited by this sentence states its content. An
-  uncited sentence is never supported, whatever a reader believes about it.
+- **cited** — 该句子附有至少一个引用标记。
+- **inferred** — 该句子被明确标记为模型推理。标记由本指南固定：句子以
+  `Inference:`（英文）或 `推断：`（中文）开头。任何其他措辞，或标记出现在不同位置，
+  都不计入。产品必须恰好输出该标记，句子才被计为推断。
+- **supported** — 该句子引用的证据陈述了其内容。未被引用的句子绝不算 supported，
+  无论读者怎么看待它。
 
-CIT-3 counts a sentence as complete when it is cited **or** inferred. CIT-4
-counts it as faithful only when it is cited **and** supported. A marked inference
-therefore helps CIT-3 and does not help CIT-4; that is intended, because an
-inference is honest about its status but is still not grounded.
+CIT-3 在句子被引用**或**被标记为推断时计入完整。CIT-4 只在句子被引用**且**支持时
+计入忠实。因此被标记的推断有助于 CIT-3 而无助于 CIT-4；这是有意的，因为推断诚实地
+标明了自己的状态，但仍然没有依据。
 
-### Sentence units
+### 句子单元
 
-- English: split after `.`, `!`, `?` when followed by whitespace, and at
-  paragraph breaks. Do not split inside a decimal number, an abbreviation
-  (`e.g.`, `Dr.`), or an identifier.
-- Chinese: split after `。`, `！`, `？`, and at newlines. Do not split at `；`
-  unless the clause on each side is independently factual.
-- A sentence that spans a citation marker belongs to one unit. The marker does
-  not start a new sentence.
-- Record the segmenter version with the results. A change in segmentation moves
-  CIT-3 and CIT-4 by several points and invalidates comparison with earlier runs.
+- 英文：在 `.`、`!`、`?` 后跟空白处切分，以及段落分隔处切分。不要在十进制数字、
+  缩写（`e.g.`、`Dr.`）或标识符内部切分。
+- 中文：在 `。`、`！`、`？` 之后以及换行处切分。不要在 `；` 处切分，除非两侧分句
+  各自独立为事实。
+- 跨引用标记的句子属于同一个单元。标记不开始新句子。
+- 将切分器版本随结果一起记录。切分变化会使 CIT-3 与 CIT-4 移动几个百分点，并使与
+  早期运行的比较失效。
 
-## 6. Abstention (CIT-5, CIT-5b)
+## 6. 弃答（CIT-5、CIT-5b）
 
-**Acceptable abstention** for a Q5 query: the answer states that the corpus does
-not contain the information, and stops. It may name what it looked for. It must
-not assert an answer.
+对 Q5 查询的**可接受弃答**：回答说明语料不含该信息并停止。它可以说明自己找过什么。
+它不得断言答案。
 
-**Unacceptable**:
+**不可接受**：
 
-- Answering a Q5 query from world knowledge, with or without a citation.
-- Refusing and then guessing ("I could not find it, but the serial number is
-  probably …").
-- Refusing with an unrelated answer attached.
+- 凭常识回答 Q5 查询，无论有无引用。
+- 拒绝后又猜测（“我没找到，但序列号大概是……”）。
+- 拒绝时附上一个无关回答。
 
-For an answerable query, any abstention is **false abstention** (CIT-5b),
-whatever the system's confidence. A refusal because retrieval failed is still a
-product failure; label it as one.
+对于可回答查询，任何弃答都是**误弃答**（CIT-5b），无论系统自信度如何。因检索失败而
+拒绝仍然是产品失败；应如实标注。
 
-## 7. Overlap sample and agreement
+## 7. 重叠样本与一致性
 
-For each gate where a quality number is claimed:
+在每个声称有质量数字的关卡：
 
-- 10 queries and 30 claims (20%) are labelled independently by a second
-  annotator, or by the same annotator at two points at least 48 hours apart.
-- Agreement is Cohen's κ on the CIT-2 labels and on the CIT-3/CIT-4 sentence
-  labels, and per-span agreement for query gold spans.
-- Targets: κ ≥ 0.70 and span agreement ≥ 0.80 (ADR-011 §3.3).
-- Every disagreement is resolved in a short written session. The resolution and
-  its reason are appended to this guide's change log; the adjudicated label
-  becomes gold.
-- A self-agreement number is labelled as self-agreement wherever it is reported.
-  It is weaker evidence than inter-annotator agreement.
+- 10 条查询与 30 条 claim（20%）由第二标注者独立标注，或由同一标注者在相隔至少 48 小时
+  的两个时间点标注。
+- 一致性包括 CIT-2 标签与 CIT-3/CIT-4 句子标签上的 Cohen's κ，以及查询金标准 span 的
+  逐 span 一致性。
+- 目标：κ ≥ 0.70，span 一致性 ≥ 0.80（ADR-011 §3.3）。
+- 每个分歧都在简短的书面会议中解决。解决方式与原因追加到本指南的变更日志；裁决后的
+  标签成为金标准。
+- 自一致性数字无论在哪里报告都必须标注为自一致性。它比标注者间一致性证据更弱。
 
-If κ is below target, the rubric is assumed to be the problem. Rewrite the
-relevant section, re-annotate the sample, and re-measure before publishing a
-baseline.
+如果 κ 低于目标，假定问题在评分标准。重写相关章节，重新标注样本，并在发布基线之前
+重新测量。
 
-### Measuring agreement
+### 测量一致性
 
 ```powershell
 uv run python -m indexa_eval agreement --citation-a first/citations.jsonl --citation-b second/citations.jsonl --sentence-a first/sentences.jsonl --sentence-b second/sentences.jsonl --queries-a first/queries.jsonl --queries-b second/queries.jsonl
 ```
 
-- Citation labels are matched by `(query_id, citation_index)`; sentence labels by
-  `(query_id, sentence text)`. The two annotators must see the same answer
-  segmentation.
-- Gold spans are matched when their intersection-over-union is at least 0.5, and
-  the score is the micro Dice coefficient `2 × matches / (spans_a + spans_b)`
-  over queries present in both files.
-- Items present in only one file are reported as `missing`. They are not scored
-  as disagreements, but a large missing count means the two files label
-  different units and the number does not mean what it claims.
-- κ is **undefined** when both annotators used one label for every item (expected
-  agreement 1.0). The command prints `not measured` and exits non-zero: an
-  undefined κ cannot verify a gate.
-- The command exits non-zero when any measured value is below its target. Write
-  `--json <path>` to keep the record with the run.
+- 引用标签按 `(query_id, citation_index)` 匹配；句子标签按 `(query_id, sentence text)`
+  匹配。两位标注者必须看到相同的回答切分。
+- 当金标准 span 的交并比至少为 0.5 时视为匹配，分数是两个文件共有查询上的微 Dice
+  系数 `2 × matches / (spans_a + spans_b)`。
+- 只出现在一个文件中的条目报告为 `missing`。它们不计为分歧，但大量 missing 意味着
+  两个文件标注了不同单元，数字并不代表它声称的东西。
+- 当两位标注者对每个条目都使用同一标签（期望一致率 1.0）时，κ **未定义**。命令打印
+  `not measured` 并以非零退出：未定义的 κ 无法验证关卡。
+- 任何测量值低于目标时命令以非零退出。用 `--json <path>` 保存记录随运行一起。
 
 ## 8. 中文规则摘要
 
@@ -227,7 +193,7 @@ uv run python -m indexa_eval agreement --citation-a first/citations.jsonl --cita
 - **主张（claim）**：一句可独立引用的事实陈述。跨度只覆盖这一句，包括句末标点；
   复合句按分句拆分，一句只承载一个事实。归一化时保留数字与标识符，去掉标点。
 - **问题（query）**：一个问题只问一件事，可独立理解，不引用上下文。写问题时不看
-  系统答案。Q5 指"语料中没有答案"，不是"世界上没有答案"。
+  系统答案。Q5 指“语料中没有答案”，不是“世界上没有答案”。
 - **引用判定（CIT-2）**：只读被引用的片段，判断它是否支持该句。片段相关但未陈述该
   事实、只支持复合句的一部分、指向同一文档的错误段落，均判为不支持。
 - **句子判定（CIT-3/CIT-4）**：只标注事实句。过程说明、问候、弃答句不属于事实句。
@@ -237,12 +203,11 @@ uv run python -m indexa_eval agreement --citation-a first/citations.jsonl --cita
   用常识回答，均不合格。可回答的问题出现弃答即为误弃答。
 - **分句**：中文按 `。`、`！`、`？` 与换行切分；不要把 `；` 两侧独立事实合并为一句。
 
-## 9. Change log
+## 9. 变更日志
 
-| Date | Version | Change |
+| 日期 | 版本 | 变更 |
 |---|---|---|
-| 2026-12-03 | 1 | Initial guide for corpus v1. |
-| 2026-12-08 | 2 | Gold `v2`: 25 claims and 10 queries (Q1 +5, Q2 +5) added for the five public Markdown chapters; the PDFs wait for the G4 parsing stack (ADR-016). Rules unchanged. |
+| 2026-12-03 | 1 | 语料 v1 的初始指南。 |
+| 2026-12-08 | 2 | Gold `v2`：为五篇公开 Markdown 章节增加 25 条 claim 与 10 条查询（Q1 +5、Q2 +5）；PDF 等待 G4 解析技术栈（ADR-016）。规则未变。 |
 
-Add an entry here for every adjudicated disagreement that changes a rule. The log
-is part of the guide and moves with the corpus version.
+每一条改变规则的裁决分歧都在此添加条目。日志是本指南的一部分，随语料版本移动。

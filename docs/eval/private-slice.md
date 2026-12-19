@@ -1,61 +1,54 @@
-# The Private Slice
+# 私有切片
 
-Ten real documents, chosen by the product owner, that behave like a user's own
-drive. They are the only slice that can expose a corpus-specific illusion: the
-synthetic documents have clean spans, and the public documents have clean layout;
-neither predicts a folder someone actually works in (ADR-011 §1.1).
+由产品负责人选定的十篇真实文档，行为像用户自己的硬盘。它们是唯一能暴露语料特有幻觉
+的切片：合成文档有干净的 span，公开文档有干净的版面；两者都无法预测某人实际工作的
+文件夹（ADR-011 §1.1）。
 
-The content never enters the repository. The manifest records a salted SHA-256
-per file and a short identifier for the salt. Nothing else.
+内容绝不进入仓库。清单只记录每个文件一个加盐 SHA-256 和一个短的盐标识。别无其他。
 
-## What goes where
+## 放在哪里
 
 ```text
-eval/private/              # gitignored, never committed
+eval/private/              # 被 git 忽略，绝不提交
   <date>/
     report.pdf
     notes.md
     ...
-  languages.json           # filename -> "en" | "zh" | "mixed"
+  languages.json           # 文件名 -> "en" | "zh" | "mixed"
 ```
 
 ```powershell
-$env:USERPROFILE\indexa-eval\salt.txt    # outside the repository, never committed
+$env:USERPROFILE\indexa-eval\salt.txt    # 仓库之外，绝不提交
 ```
 
-The harness refuses a salt path inside the repository. A committed salt makes the
-digests verifiable against a document dictionary, which defeats the point.
+评测工具拒绝位于仓库内的盐路径。已提交的盐会让摘要可对照文档字典验证，从而破坏意义。
 
-## Generating the salt
+## 生成盐
 
-Once, on the owner's machine:
+在负责人机器上执行一次：
 
 ```powershell
 python -c "import secrets, pathlib; d = pathlib.Path.home() / 'indexa-eval'; d.mkdir(exist_ok=True); (d / 'salt.txt').write_text(secrets.token_hex(32), encoding='utf-8')"
 ```
 
-Back the salt up wherever the owner keeps secrets. Without it the manifest cannot
-be re-verified; with it and the documents, the digests can be reproduced exactly.
+把盐备份到负责人存放密钥的地方。没有它，清单无法重新验证；有了它和文档，摘要可以精确
+复现。
 
-## Choosing documents
+## 选择文档
 
-- 10 files, PDF or Markdown or plain text, matching the MVP-0 parsers (ADR-009).
-- Prefer a mix: one long report, one short memo, one table-heavy PDF, one file
-  with scanned or broken text, one bilingual document. The slice is most useful
-  when it is not uniform.
-- **Language distribution for v1: 7 Chinese, 3 mixed, 0 English.** With the
-  committed synthetic and public slices that yields exactly 24 Chinese, 30
-  English, and 6 mixed documents of 60 — the 40/50/10 target in ADR-011 §1.1. If
-  the owner's real documents cannot match it, record the actual mix and the
-  reason in the baseline report rather than quietly missing the target.
-- The private slice must be all PDF for v1: the other slices supply 15 of the 25
-  PDFs and all 25 Markdown and 10 TXT documents.
-- Nothing confidential beyond the owner's own use: the documents are hashed, not
-  uploaded, but they are read by the local pipeline.
+- 10 个文件，PDF、Markdown 或纯文本，匹配 MVP-0 解析器（ADR-009）。
+- 偏好混合类型：一份长报告、一份短备忘、一个表格密集的 PDF、一个文本扫描或有问题的
+  文件、一份双语文档。切片在不均匀时最有用。
+- **v1 的语言分布：7 篇中文、3 篇混合、0 篇英文。** 加上已提交的合成与公开切片，60 篇
+  文档恰好为 24 篇中文、30 篇英文、6 篇混合——ADR-011 §1.1 的 40/50/10 目标。如果负责人
+  的真实文档无法匹配，在基线报告中记录实际配比与原因，而不是悄悄偏离目标。
+- 私有切片对 v1 必须全部为 PDF：其他切片提供 25 篇 PDF 中的 15 篇，以及全部 25 篇
+  Markdown 与 10 篇 TXT。
+- 除负责人自用外不含任何机密：文档只做哈希、不上传，但会被本地流水线读取。
 
-## Describing the slice
+## 描述切片
 
-Write the language map next to the documents:
+在文档旁写出语言映射：
 
 ```json
 {
@@ -65,14 +58,13 @@ Write the language map next to the documents:
 }
 ```
 
-Then describe the slice:
+然后描述切片：
 
 ```powershell
 uv run python -m indexa_eval private --dir "$env:USERPROFILE\indexa-eval\private\2026-12-03" --salt-file "$env:USERPROFILE\indexa-eval\salt.txt" --languages eval/private/languages.json
 ```
 
-The command prints how many documents it described and updates
-`eval/corpus/v1/MANIFEST.json` with entries that look like:
+命令打印它描述了多少篇文档，并更新 `eval/corpus/v1/MANIFEST.json`，条目形如：
 
 ```json
 {
@@ -86,38 +78,35 @@ The command prints how many documents it described and updates
 }
 ```
 
-Note what is absent: no path, no filename, no title, no size. Document ids are
-positional (`priv-01` … `priv-10`), assigned in filename order for that run only.
+注意缺失的内容：没有路径、没有文件名、没有标题、没有大小。文档 ID 按位置分配
+（`priv-01` … `priv-10`），仅为那次运行按文件名顺序分配。
 
-The command:
+该命令：
 
-- refuses a salt shorter than 16 bytes;
-- refuses to write a path into the manifest for a private document;
-- notes when the slice is not ten documents;
-- replaces earlier private entries rather than appending duplicates.
+- 拒绝短于 16 字节的盐；
+- 拒绝把路径写入私有文档的清单；
+- 当切片不是十篇文档时给出提示；
+- 替换早期私有条目，而不是追加重复项。
 
-## Checking a copy
+## 检查副本
 
-After moving the slice to another machine, or after any doubt about the manifest:
+把切片移到另一台机器之后，或对清单有任何疑问时：
 
 ```powershell
 uv run python -m indexa_eval private --dir "$env:USERPROFILE\indexa-eval\private\2026-12-03" --salt-file "$env:USERPROFILE\indexa-eval\salt.txt" --languages eval/private/languages.json --check
 ```
 
-It exits non-zero if a digest or salt id does not match the manifest. A changed
-file is a corpus change: the honest response is corpus `v2`, not a silent
-manifest edit.
+如果摘要或盐 ID 与清单不匹配，它以非零退出。文件变化就是语料变化：诚实的回应是语料 `v2`，
+而不是悄悄编辑清单。
 
-## Reporting
+## 报告
 
-Reports never name a private document. `python -m indexa_eval score` reports
-aggregates only, and the manifest carries no content to leak. Keep it that way:
-if a report needs to say "the scanned PDF failed", say "one private document
-failed to parse" and note the count.
+报告绝不指名私有文档。`python -m indexa_eval score` 只报告聚合结果，清单也不携带可
+泄露的内容。请保持如此：如果报告需要说“那篇扫描版 PDF 解析失败”，就说“有一篇私有
+文档解析失败”并注明数量。
 
-## Refreshing the slice
+## 更新切片
 
-Ten documents are enough to catch a gross illusion, not enough to model a real
-drive (ADR-011 open question 3). Replacing the slice is a corpus version change:
-new date directory, new salted digests, and a `v2` manifest. The old entries go
-away with the old manifest; nothing from the old content was stored.
+十篇文档足以捕捉严重的幻觉，但不足以模拟真实硬盘（ADR-011 开放问题 3）。替换切片是
+语料版本变化：新日期目录、新的加盐摘要以及 `v2` 清单。旧条目随旧清单一起消失；旧内容
+的任何部分都未曾存储。

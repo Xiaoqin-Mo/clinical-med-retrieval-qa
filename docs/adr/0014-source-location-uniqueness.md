@@ -1,96 +1,89 @@
-# ADR-014: Source Location Uniqueness Under Hard Links
+# ADR-014: 硬链接下的来源位置唯一性
 
-- **Status:** Accepted (approved 2026-12-02)
-- **Date:** 2026-12-02
-- **Issue:** [#2](https://github.com/BerryUIKI/Indexa/issues/2) (follow-up)
-- **Related:** ADR-004 (file identity chain), ADR-002 (metadata isolation)
+- **状态：** 已接受（2026-12-02 批准）
+- **日期：** 2026-12-02
+- **议题：** [#2](https://github.com/BerryUIKI/Indexa/issues/2)（后续）
+- **相关：** ADR-004（文件标识链）、ADR-002（元数据隔离）
 
-## Context
+## 背景
 
-ADR-004 contains two statements that cannot both hold:
+ADR-004 包含两条无法同时成立的表述：
 
-- Rules, item 2: "Only one row per Source is current."
-- Edge cases: "hard links: one file ID, several paths; one Source with several current locations."
+- 规则第 2 条：“每个 Source 只有一行是当前行。”
+- 边缘情况：“硬链接：一个文件 ID、多个路径；一个 Source 拥有多个当前位置。”
 
-Hard links are real on NTFS, APFS, ext4, and most network filesystems. Under the
-first reading, adding a second hard-linked path either violates the constraint or
-forces the model to treat the second path as not current, which then makes
-"where is this file now?" wrong for one of the two paths.
+硬链接在 NTFS、APFS、ext4 以及大多数网络文件系统上都真实存在。按第一种理解，添加
+第二个硬链接路径要么违反约束，要么迫使模型把第二个路径视为非当前，从而使两条路径中
+总有一条的“这个文件现在在哪里？”答案是错的。
 
-Schema v1 must choose, and the choice determines an index that is expensive to
-change later.
+Schema v1 必须做出选择，而该选择决定了一个以后难以更改的索引。
 
-## Decision
+## 决策
 
-Uniqueness is per path, not per Source.
+唯一性是按路径计，而不是按 Source 计。
 
-1. `source_locations` has a partial unique index on `(tenant_id, kb_id, path_nfc)`
-   where `is_current = 1`. A path can have only one current observation.
-2. A Source may have several rows with `is_current = 1` when they share the same
-   `(volume_id, file_id)` pair. Those rows are hard-linked aliases of one file.
-3. A Source in state `active` must have at least one current location. This is
-   enforced by the storage layer, not by the schema, because the Source row is
-   inserted before its first location is observed.
-4. When a location disappears, its row keeps `is_current = 0` and gains
-   `missing_since`. Rows are never deleted to make room for a new observation.
+1. `source_locations` 在 `(tenant_id, kb_id, path_nfc)` 上有一个部分唯一索引，条件为
+   `is_current = 1`。一个路径只能有一个当前观测。
+2. 当多个行共享相同的 `(volume_id, file_id)` 对时，一个 Source 可以拥有多个
+   `is_current = 1` 的行。这些行是同一文件的硬链接别名。
+3. 处于 `active` 状态的 Source 必须至少有一个当前位置。这由存储层而不是 schema 强制，
+   因为 Source 行是在其第一个位置被观测之前插入的。
+4. 当一个位置消失时，其行保持 `is_current = 0` 并加上 `missing_since`。绝不为新观测
+   而删除行。
 
-## Rationale
+## 理由
 
-- Path uniqueness captures the actual invariant: two observations of the same path
-  cannot both be current. It says nothing false about Sources.
-- The hard-link case is then representable without a special case, and "which
-  paths point at this file?" has a correct answer for every path.
-- A per-`(Source, file_id)` uniqueness rule was considered and rejected: it fails
-  exactly where S2 showed the native id is weak — SMB shares and OneDrive
-  placeholders — leaving those Sources unable to record a second path at all.
+- 路径唯一性抓住了真正的不变量：同一路径的两次观测不能同时为当前。它对 Source 不作
+  任何错误陈述。
+- 硬链接情形因此无需特例即可表示，并且对每条路径而言“哪些路径指向这个文件？”都有
+  正确答案。
+- 按 `(Source, file_id)` 的唯一性规则曾被考虑并否决：它恰好在 S2 表明原生 ID 较弱的
+  地方失败——SMB 共享与 OneDrive 占位文件——使那些 Source 完全无法记录第二条路径。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**Enforce one current location per Source.** Simple, and matches the literal rule.
-Rejected: it makes a hard-linked file's second path either invisible or a lie, and
-the resolution algorithm in ADR-004 §Rename and move detection depends on path
-observations being recorded faithfully.
+**强制每个 Source 只有一个当前位置。** 简单，且符合规则字面。否决：它会让硬链接文件
+的第二条路径要么不可见、要么说谎，而 ADR-004 §重命名与移动检测中的解析算法依赖
+路径观测被如实记录。
 
-**Model hard links as separate Sources.** Rejected: they share bytes, mtime, and
-content hash, so every dedup and change-detection path would report them as
-duplicates of each other forever.
+**把硬链接建模为独立 Source。** 否决：它们共享字节、mtime 与内容哈希，因此每条去重与
+变更检测路径都会永远把它们报告为彼此的重复项。
 
-**Drop the `is_current` flag and always use `last_seen_at`.** Rejected: "is this
-path still valid?" becomes a temporal query in every read path, and the partial
-index that enforces the real invariant is lost.
+**去掉 `is_current` 标志，总是使用 `last_seen_at`。** 否决：“这条路径是否仍然有效？”
+会在每条读取路径上变成时间查询，而且强制真正不变量的部分索引也丢失了。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Hard links are represented correctly.
-- The uniqueness constraint is on the thing that genuinely must be unique.
-- Move detection keeps every path observation.
+- 硬链接得到正确表示。
+- 唯一性约束落在真正必须唯一的东西上。
+- 移动检测保留每条路径观测。
 
-### Negative
+### 负面
 
-- "One current location" cannot be assumed by readers; code must handle a list.
-- A Source with zero current locations is possible in storage and must be rejected
-  at the service layer, which is a weaker guarantee than a schema constraint.
+- 读取方不能假设“只有一个当前位置”；代码必须处理列表。
+- 存储中可能出现零个当前位置的 Source，必须在服务层拒绝，这比 schema 约束更弱。
 
-## Verification
+## 验证
 
-1. Two current locations for one Source with the same `(volume_id, file_id)` are
-   accepted (`.tests/test_isolation.py::test_source_may_have_several_current_locations`).
-2. A second current row for the same path is rejected
-   (`test_a_path_has_only_one_current_location`).
-3. A path that disappears leaves a historical row and does not free the path for a
-   different Source without an explicit tombstone.
-4. The schema audit reports no violation for either case.
+1. 一个 Source 的两个当前位置具有相同 `(volume_id, file_id)` 时被接受
+   （`.tests/test_isolation.py::test_source_may_have_several_current_locations`）。
+2. 同一路径的第二个当前行被拒绝
+   （`test_a_path_has_only_one_current_location`）。
+3. 路径消失后保留历史行，且在没有显式 tombstone 的情况下不会为另一个 Source 释放该
+   路径。
+4. 上述两种情况 schema 审计都报告无违规。
 
-## Open questions
+## 未决问题
 
-1. Should a Source with zero current locations be allowed at all, or should the
-   last location always remain current with `missing_since` set?
-2. How should the UI group hard-linked paths: one Source with several paths, or a
-   merged view with an expandable list?
-3. What is the grace period before a missing location becomes user-visible?
+1. 是否应允许零个当前位置的 Source，还是最后一个位置始终保留为当前并设置
+   `missing_since`？
+2. UI 应如何分组硬链接路径：一个 Source 带多个路径，还是带可展开列表的合并视图？
+3. 缺失位置变得对用户可见之前的宽限期是多久？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-02 by the product owner. This resolves the contradiction in ADR-004 between "only one row per Source is current" and "one Source with several current locations"; the rule in ADR-004's Edge cases section governs, and the Rules section is read as "one current row per path".
+由产品负责人于 2026-12-02 接受。本决策解决了 ADR-004 中“每个 Source 只有一行是当前行”
+与“一个 Source 拥有多个当前位置”之间的矛盾；以 ADR-004 边缘情况一节的规则为准，
+规则一节理解为“每条路径只有一个当前行”。

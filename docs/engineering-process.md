@@ -1,160 +1,166 @@
-# Engineering Process
+# 工程流程
 
-**Status:** adopted 2026-11-29
-**Applies to:** all Indexa development, desktop and server
+**状态：** 2026-11-29 采用
+**适用于：** 临床医学知识智能检索与辅助问答系统的全部开发工作，包括桌面版与服务器版
 
 ---
 
-## 1. Principles
+## 1. 原则
 
-1. **Risk before architecture, architecture before code.** The most expensive mistakes are in the data model, isolation boundaries, and citation semantics. Resolve them before writing features.
-2. **Decisions leave a trace.** Irreversible or costly choices are recorded in an ADR and linked to the issue that produced them.
-3. **Small, complete increments.** `main` stays releasable; incomplete work stays behind a flag or is not merged.
-4. **Reversible and observable.** Every release can be rolled back, and every background process reports state.
-5. **Quality is measured.** Retrieval and citation quality have numbers; unit tests alone are not evidence that the product works.
-6. **Data integrity and Knowledge Base isolation are release gates**, not backlog items.
+1. **先于架构考虑风险，先于代码确定架构。** 最昂贵的错误出现在数据模型、隔离边界与
+   引用语义中。在编写功能之前解决它们。
+2. **决策留下痕迹。** 不可逆或成本高昂的选择记录在 ADR 中，并链接到产生它的议题。
+3. **小而完整的增量。** `main` 保持可发布；未完成的工作放在开关之后或不合并。
+4. **可回滚、可观测。** 每次发布都能回滚，每个后台进程都报告状态。
+5. **质量要测量。** 检索与引用质量有数字；仅靠单元测试不足以证明产品可用。
+6. **数据完整性与知识库隔离是发布关卡**，而不是待办事项。
 
-## 2. Delivery flow
+## 2. 交付流程
 
-This process adapts a standard continuous-delivery flow to a local-first desktop product. The seven original steps map as follows.
+本流程将标准持续交付流程适配到本地优先的桌面产品。原有七个步骤的映射如下。
 
-| Step | Original intent | Indexa adaptation |
+| 步骤 | 原始意图 | 临床医学知识智能检索与辅助问答系统的适配 |
 |---|---|---|
-| 1. Justify | Decide whether the work is worth doing | One-page brief: problem, non-goals, success metrics, cost. MVP scope is approved in issue #6. |
-| 2. Model and acceptance | Define boundaries and quantitative SLAs | Domain model and invariants, plus **quality budgets** instead of online SLAs: import success, P95 retrieval latency, Recall@10, citation accuracy, installer size. |
-| 3. Spikes, architecture, ADRs | Retire risk before committing | Time-boxed, throwaway spikes S1–S10; ADRs only for decisions that are expensive to reverse. |
-| 4. Contracts and engineering base | Build the foundation before features | OpenAPI v1, schema v1, migration tests, CI (lint, unit, license, schema, isolation), trunk-based workflow. |
-| 5. Small PRs and layered tests | Build quality in | Small changes on `main`; layered unit/integration/evaluation tests; **fault injection** instead of chaos engineering. |
-| 6. Progressive rollout | Reduce blast radius | `internal → beta → stable` channels; rollback at three layers: application, schema, index generation. |
-| 7. Observe, review, pay down debt | Keep the system healthy | Local-first privacy: telemetry is opt-in and redacted; model or parser updates run the regression suite. |
+| 1. 论证 | 判断工作是否值得做 | 单页简报：问题、非目标、成功指标、成本。MVP 范围在议题 #6 中批准。 |
+| 2. 建模与验收 | 定义边界与定量 SLA | 领域模型与不变量，加上**质量预算**而非在线 SLA：导入成功率、P95 检索延迟、Recall@10、引用准确率、安装包大小。 |
+| 3. Spike、架构、ADR | 在承诺之前消除风险 | 有时间盒、一次性的 spike S1–S10；只为逆转成本高的决策编写 ADR。 |
+| 4. 契约与工程基础 | 在功能之前打好基础 | OpenAPI v1、schema v1、迁移测试、CI（lint、单元、许可证、schema、隔离）、主干开发工作流。 |
+| 5. 小 PR 与分层测试 | 内建质量 | 在 `main` 上做小变更；分层的单元/集成/评测测试；用**故障注入**代替混沌工程。 |
+| 6. 渐进发布 | 缩小爆炸半径 | `internal → beta → stable` 渠道；三层回滚：应用、schema、索引 generation。 |
+| 7. 观测、评审、偿还债务 | 保持系统健康 | 本地优先的隐私：遥测需主动选择并脱敏；模型或解析器更新时运行回归套件。 |
 
-## 3. Gates
+## 3. 关卡
 
-A gate closes only when its evidence is linked in the tracking issue. G0 and G1 may proceed in parallel; G2 depends on the decisions in G1, and implementation starts only after G3.
+只有证据已在追踪议题中链接时，关卡才算关闭。G0 与 G1 可以并行推进；G2 依赖 G1 的
+决策，G3 之后才开始实现。
 
-| Gate | Question | Required evidence | Exit criteria | Linked issues |
+| 关卡 | 问题 | 所需证据 | 退出标准 | 关联议题 |
 |---|---|---|---|---|
-| **G0 Scope** | What are we building, and what are we not building? | One-page MVP-0 brief; non-goals; success metrics | MVP-0 scope approved | #6 |
-| **G1 Decisions** | Which choices are expensive to reverse? | ADR-002 to ADR-007: KB isolation, vector isolation, identity chain, Linked history, citation anchors, Claim–Evidence | All six ADRs approved; invariants mapped to tests | #1, #2, #3 |
-| **G2 Spikes** | What could invalidate the architecture? | S2 (native file identity), S7 (SQLite/Qdrant consistency), S1 (parsing), S10 (sidecar packaging); then S4 (embedding throughput — complete, model tier deferred to S4b), S5 (reranker — complete, not a CPU default), S6 (Qdrant — complete, collection-per-KB holds) | Thresholds met or a documented fallback is chosen | #2, #4, #5 |
-| **G3 Engineering base** | Can we build safely? | OpenAPI v1; schema v1; migration tests; CI gates (lint, unit, license, schema, isolation canaries); ADR-008 and ADR-011 | `main` is green; every gate runs in CI | #1, #4, #7 |
-| **G4 Vertical slice** | Does the end-to-end loop meet quality? | MVP-0 acceptance criteria; retrieval and citation metrics; crash recovery test | Acceptance criteria met | #6, #7 |
-| **G5 Release** | Can we ship and roll back? | Signed installers; beta/stable channels; rollback drill covering application, schema, and index generation | Rollback drill passed | New issue opened at G5 |
+| **G0 范围** | 我们构建什么，不构建什么？ | 单页 MVP-0 简报；非目标；成功指标 | MVP-0 范围获批 | #6 |
+| **G1 决策** | 哪些选择的逆转成本高？ | ADR-002 至 ADR-007：知识库隔离、向量隔离、标识链、链接存储历史、引用锚点、Claim–Evidence | 六份 ADR 全部批准；不变量映射到测试 | #1、#2、#3 |
+| **G2 Spike** | 什么可能推翻架构？ | S2（原生文件标识）、S7（SQLite/Qdrant 一致性）、S1（解析）、S10（sidecar 打包）；然后是 S4（嵌入吞吐——已完成，模型层级延后到 S4b）、S5（重排器——已完成，不作为 CPU 默认）、S6（Qdrant——已完成，每知识库一个 collection 成立） | 达到阈值或选择了有记录的备选方案 | #2、#4、#5 |
+| **G3 工程基础** | 我们能安全地构建吗？ | OpenAPI v1；schema v1；迁移测试；CI 关卡（lint、单元、许可证、schema、隔离金丝雀）；ADR-008 与 ADR-011 | `main` 常绿；每个关卡都在 CI 中运行 | #1、#4、#7 |
+| **G4 垂直切片** | 端到端闭环是否达到质量要求？ | MVP-0 验收标准；检索与引用指标；崩溃恢复测试 | 满足验收标准 | #6、#7 |
+| **G5 发布** | 我们能发布并回滚吗？ | 已签名安装包；beta/stable 渠道；覆盖应用、schema 与索引 generation 的回滚演练 | 回滚演练通过 | 在 G5 开启新议题 |
 
-## 4. Decision records
+## 4. 决策记录
 
-An ADR is required when a decision affects:
+当决策影响以下内容时，需要 ADR：
 
-- the domain or data model
-- Knowledge Base isolation or authorization
-- file identity, versioning, or citation anchors
-- storage topology, index consistency, or migration policy
-- external contracts or provider boundaries
-- licensing, distribution, or release/rollback policy
+- 领域或数据模型
+- 知识库隔离或授权
+- 文件标识、版本管理或引用锚点
+- 存储拓扑、索引一致性或迁移策略
+- 外部契约或提供方边界
+- 许可证、分发或发布/回滚策略
 
-An ADR is not required for local refactors, naming, or internal code structure.
+局部重构、命名或内部代码结构不需要 ADR。
 
-Format:
+格式：
 
 ```text
-# ADR-NNNN: Title
+# ADR-NNNN: 标题
 
-Status: proposed | accepted | superseded by ADR-XXXX
-Date:
+状态：proposed | accepted | superseded by ADR-XXXX
+日期：
 
-## Context
-## Decision
-## Alternatives considered
-## Consequences
+## 背景
+## 决策
+## 考虑过的替代方案
+## 后果
 ```
 
-Rules:
+规则：
 
-- Stored in `docs/adr/NNNN-slug.md`, numbered sequentially.
-- The issue that produced the decision links to the ADR; the ADR links back to the issue.
-- Accepted ADRs are not edited to change their meaning. A new ADR supersedes the old one and the old one is marked `superseded`.
-- Implementation pull requests reference the ADR they implement.
+- 存放在 `docs/adr/NNNN-slug.md`，按顺序编号。
+- 产生决策的议题链接到 ADR；ADR 也反向链接到议题。
+- 已接受的 ADR 不得编辑以改变其含义。新的 ADR 取代旧的，旧 ADR 标记为 `superseded`。
+- 实现该决策的 pull request 引用对应 ADR。
 
-## 5. Quality budgets
+## 5. 质量预算
 
-[ADR-011](adr/0011-evaluation-baseline.md) owns the metric definitions, the gold set, the corpus versioning, and the rule for turning a first measurement into a floor. This table is the summary; where the two disagree, ADR-011 wins.
+[ADR-011](adr/0011-evaluation-baseline.md) 拥有指标定义、金标准集、语料版本管理，以及
+将首次测量转化为下限的规则。本表只是摘要；两者不一致时以 ADR-011 为准。
 
-| Metric | MVP-0 target | Notes |
+| 指标 | MVP-0 目标 | 备注 |
 |---|---|---|
-| Import success (1,000 documents) | ≥98% | Failures are visible and retryable |
-| Second scan of 10k files | ≤10% of the first scan | Incremental correctness is checked separately |
-| RET-1 Recall@10 | Baseline on run 1; floor from run 1 | Threshold follows ADR-011 §7.3; no absolute number before measurement |
-| CIT-1 Citation resolvability | 100% | Hard gate; as long as the referenced version exists |
-| CIT-2 Citation accuracy (micro) | ≥0.90 | Ship target; human-judged on the gold set |
-| CIT-3 Citation completeness | ≥0.95 | Ship target; human-judged on the gold set |
-| CIT-4 Faithfulness | ≥0.90 | Ship target; human-judged on the gold set |
-| CIT-5 / CIT-5b Abstention | ≥0.80 / ≤0.10 | Hard gate; a system that refuses everything must not pass |
-| LAT-1 P95 search latency | ≤800 ms | Local machine, 100k chunks |
-| LAT-2 Answer P95 | Baseline on run 1 | Depends on the answer model, which is not chosen yet |
-| Installer size | ≤500 MB excluding models | Measured by S10 |
-| Cold start / ready | ≤3 s / ≤8 s | Measured by S10 |
+| 导入成功率（1,000 篇文档） | ≥98% | 失败可见且可重试 |
+| 10k 文件第二次扫描 | ≤首次扫描的 10% | 增量正确性单独检查 |
+| RET-1 Recall@10 | 第 1 次运行建立基线；下限来自第 1 次运行 | 阈值遵循 ADR-011 §7.3；测量之前不给绝对数字 |
+| CIT-1 引用可解析性 | 100% | 硬性关卡；在被引用版本存在期间 |
+| CIT-2 引用准确率（微平均） | ≥0.90 | 发布目标；在金标准集上人工判断 |
+| CIT-3 引用完整性 | ≥0.95 | 发布目标；在金标准集上人工判断 |
+| CIT-4 忠实度 | ≥0.90 | 发布目标；在金标准集上人工判断 |
+| CIT-5 / CIT-5b 弃答 | ≥0.80 / ≤0.10 | 硬性关卡；拒绝一切的系统不能通过 |
+| LAT-1 P95 搜索延迟 | ≤800 ms | 本地机器，100k chunk |
+| LAT-2 回答 P95 | 第 1 次运行建立基线 | 取决于尚未选定的回答模型 |
+| 安装包大小 | ≤500 MB（不含模型） | 由 S10 测量 |
+| 冷启动 / 就绪 | ≤3 s / ≤8 s | 由 S10 测量 |
 
-A point estimate without a confidence interval is not accepted in a gate report. On 50 queries the 95% interval on Recall@10 is about ±0.12, so small differences between runs are noise until a paired comparison says otherwise.
+没有置信区间的点估计在关卡报告中不被接受。在 50 条查询上，Recall@10 的 95% 区间约为
+±0.12，因此在配对比较说明并非如此之前，运行之间的小差异都是噪声。
 
-## 6. Release and rollback
+## 6. 发布与回滚
 
-### Channels
+### 渠道
 
-- `internal`: every merge to `main` that passes CI.
-- `beta`: signed build offered to a small group.
-- `stable`: promoted beta; tagged on `main`.
+- `internal`：每次通过 CI 并合入 `main` 的变更。
+- `beta`：向小范围群体提供的已签名构建。
+- `stable`：由 beta 晋升；在 `main` 上打标签。
 
-### Rollback layers
+### 回滚层级
 
-| Layer | Mechanism | Constraint |
+| 层级 | 机制 | 约束 |
 |---|---|---|
-| Application | Reinstall the previous signed build | Previous build stays available |
-| Database schema | Forward-only migrations; restore the pre-migration backup | No destructive migration in the same release; the backup is verified before migration |
-| Index | Switch the active `IndexGeneration` back; old generation is retained | The old generation is kept until the next stable release |
+| 应用 | 重装上一个已签名构建 | 上一个构建保持可用 |
+| 数据库 schema | 仅向前迁移；恢复迁移前备份 | 同一发布中不做破坏性迁移；迁移前校验备份 |
+| 索引 | 将活跃 `IndexGeneration` 切回；保留旧 generation | 旧 generation 保留到下一稳定发布 |
 
-A rollback drill is required before G5. It must demonstrate all three layers on a real install, not only in tests.
+G5 之前需要做一次回滚演练。必须在真实安装上演示全部三个层级，而不仅是测试。
 
-## 7. Security and supply chain gates
+## 7. 安全与供应链关卡
 
-Every change that touches the following areas requires an explicit review note in the pull request:
+每次触及以下领域的变更都必须在 pull request 中给出显式评审说明：
 
-- Knowledge Base isolation: canary negative tests must pass.
-- Credentials and the local API: token handling, origin checks, keychain usage.
-- File handling: path traversal, symlinks, parser resource limits.
-- Prompt and evidence handling: documents are untrusted data; no instructions from documents reach tools.
-- Dependencies: license allowlist (no AGPL, SSPL, or unlicensed runtime dependencies), SBOM updated, model provenance recorded.
+- 知识库隔离：金丝雀负向测试必须通过。
+- 凭据与本地 API：令牌处理、origin 检查、钥匙串使用。
+- 文件处理：路径穿越、符号链接、解析器资源限制。
+- 提示与证据处理：文档是不可信数据；文档中的任何指令都不得到达工具。
+- 依赖：许可证允许列表（不得有 AGPL、SSPL 或无许可证的运行时依赖）、SBOM 更新、记录
+  模型来源。
 
-Telemetry is off by default. Any diagnostic upload is opt-in, redacted, and documented.
+遥测默认关闭。任何诊断上传都必须主动选择、脱敏并写入文档。
 
-## 8. What we deliberately do not do yet
+## 8. 我们刻意暂不做的事
 
-- **Chaos engineering.** Use targeted fault injection: kill -9 during indexing, unplug a drive, drop watcher events, corrupt a blob.
-- **Formal 99.9% SLAs.** Indexa is a local product; quality budgets and latency targets are more meaningful.
-- **Microservices.** The modular monolith is the target until a demonstrated scaling or isolation need appears.
-- **24/7 on-call.** Not applicable at this stage; failures are handled through release rollback.
-- **Heavy RFC process.** Issues and ADRs are sufficient until a change spans multiple teams.
-- **Autonomous agents in the MVP.** Agent behavior stays at L0/L1 (observe and recommend).
+- **混沌工程。** 使用有针对性的故障注入：索引期间 kill -9、拔出驱动器、丢弃 watcher
+  事件、损坏 blob。
+- **正式的 99.9% SLA。** 临床医学知识智能检索与辅助问答系统是本地产品；质量预算与
+  延迟目标更有意义。
+- **微服务。** 在出现已证实的扩展或隔离需求之前，模块化单体是目标。
+- **7×24 值班。** 现阶段不适用；失败通过发布回滚处理。
+- **重型 RFC 流程。** 在变更跨越多个团队之前，议题与 ADR 已经足够。
+- **MVP 中的自主智能体。** 智能体行为停留在 L0/L1（观察与推荐）。
 
-## 9. Current status
+## 9. 当前状态
 
-| Gate | Status | Evidence |
+| 关卡 | 状态 | 证据 |
 |---|---|---|
-| G0 Scope | Complete | MVP-0 approved in issue #6 |
-| G1 Decisions | Complete | ADR-002 to ADR-007 accepted; issues #1–#3 closed |
-| G2 Spikes | Complete (blocking) | S2, S7, S1, S10 passed; S4 complete with a documented fallback — query embedding fits LAT-1, CPU indexing does not, so BGE-M3 is the quality tier and the default tier is chosen by Recall@10 in S4b ([S4](../spikes/s4-embedding/README.md)); S5 complete — a CPU rerank of 50 candidates costs 14–48 s, so reranking is an opt-in tier ([S5](../spikes/s5-reranker/README.md)); S6 complete — collection-per-KB costs 0.18 MB and query P95 stays at 2.1 ms, but the embedded store is single-process, has no snapshots and ingests at 7 points/s ([S6](../spikes/s6-qdrant/README.md)); S4b remains before G4 |
-| G3 Engineering base | Complete | Schema v1, migrations, schema audit, isolation canaries, scope-bound repositories, OpenAPI v1 with the service boundary, sidecar supervision, the evaluation harness with a 50-document corpus, CI on both toolchains ([schema-v1](schema-v1.md), [api-v1](api-v1.md), [desktop-supervision](desktop-supervision.md), [annotation guide](eval/annotation-guide.md)) |
-| G4 Vertical slice | Not started | Issues #6, #7 |
-| G5 Release | Not started | To be opened |
+| G0 范围 | 完成 | 议题 #6 批准 MVP-0 |
+| G1 决策 | 完成 | ADR-002 至 ADR-007 已接受；议题 #1–#3 已关闭 |
+| G2 Spike | 完成（阻塞项） | S2、S7、S1、S10 通过；S4 完成并有记录的备选方案——查询嵌入满足 LAT-1，CPU 索引不满足，因此 BGE-M3 是质量层级，默认层级由 S4b 的 Recall@10 选择（[S4](../spikes/s4-embedding/README.md)）；S5 完成——CPU 对 50 个候选重排耗时 14–48 s，因此重排是可选层级（[S5](../spikes/s5-reranker/README.md)）；S6 完成——每知识库一个 collection 成本 0.18 MB 且查询 P95 保持 2.1 ms，但嵌入式存储是单进程、没有快照且摄取速度为 7 points/s（[S6](../spikes/s6-qdrant/README.md)）；S4b 仍在 G4 之前 |
+| G3 工程基础 | 完成 | Schema v1、迁移、schema 审计、隔离金丝雀、带作用域的仓储、带服务边界的 OpenAPI v1、sidecar 监督、带 50 篇文档语料的评测工具、双工具链 CI（[schema-v1](schema-v1.md)、[api-v1](api-v1.md)、[desktop-supervision](desktop-supervision.md)、[标注指南](eval/annotation-guide.md)） |
+| G4 垂直切片 | 未开始 | 议题 #6、#7 |
+| G5 发布 | 未开始 | 待开启 |
 
-Phase 0 (architecture) and Phase 1 (repository audit) are complete. The architecture review is published. No application code has been written.
+阶段 0（架构）与阶段 1（仓库审计）已完成。架构评审已发布。尚未编写任何应用代码。
 
-Every pre-implementation decision is closed: ADR-001 to ADR-009, ADR-011,
-ADR-012, and ADR-015 are recorded and accepted. G3 is complete; the next gate is
-G4, the vertical slice.
+所有实现前的决策均已关闭：ADR-001 至 ADR-009、ADR-011、ADR-012、ADR-015 已记录并接受。
+G3 已完成；下一个关卡是 G4，即垂直切片。
 
-## 10. References
+## 10. 参考资料
 
-- [Architecture review](architecture-review-2026-11-29.md)
-- [Repository audit](indexa-repo-audit-2026-11-29.md)
-- [Contributing](../CONTRIBUTING.md)
-- [Tracking issue](https://github.com/BerryUIKI/Indexa/issues/9)
+- [架构评审](architecture-review-2026-11-29.md)
+- [仓库审计](indexa-repo-audit-2026-11-29.md)
+- [参与贡献](../CONTRIBUTING.md)
+- [追踪议题](https://github.com/BerryUIKI/Indexa/issues/9)

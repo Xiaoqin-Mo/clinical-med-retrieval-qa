@@ -1,280 +1,234 @@
-# Post-G4 Experiment Plan
+# G4 之后的实验计划
 
-- **Status:** Draft proposal — not approved
-- **Date:** 2026-12-19
-- **Scope:** experiments that start after the G4 vertical slice closes, to turn the
-  evaluation instrument into measured evidence
-- **Related:** ADR-006 (citation anchors), ADR-007 (Claim–Evidence), ADR-011
-  (evaluation baseline), ADR-016 (gold versioning), [baseline policy](baselines/README.md),
-  [annotation guide](annotation-guide.md), [issue drafts](experiment-issues.md)
+- **状态：** 草案提议——尚未批准
+- **日期：** 2026-12-19
+- **范围：** 在 G4 垂直切片关闭之后开始的实验，把评测工具转化为有测量的证据
+- **相关：** ADR-006（引用锚点）、ADR-007（Claim–Evidence）、ADR-011（评测基线）、
+  ADR-016（金标准版本管理）、[基线策略](baselines/README.md)、
+  [标注指南](annotation-guide.md)、[议题草案](experiment-issues.md)
 
-This plan does not change the G4 exit criteria in
-[the engineering process](../engineering-process.md). It starts when G4 has produced
-the end-to-end loop and a run file, and it adds the comparisons, ablations, stability
-measurements, and the agreement run that the instrument under ADR-011 already
-anticipates but does not yet specify.
+本计划不改变[工程流程](../engineering-process.md)中的 G4 退出标准。它在 G4 产出端到端
+闭环与运行文件之后开始，补充 ADR-011 下的评测工具已经预见但尚未规定的比较、消融、
+稳定性测量与一致性运行。
 
-## 1. What the instrument already fixes, and what it does not
+## 1. 评测工具已经固定的内容，以及尚未固定的内容
 
-ADR-011 and its harness already bind what one run measures: RET-1/2/3, CIT-1..CIT-5b,
-LAT-*, and RES-*; the 60/40 stratified split and the held-out counter; the
-first-run floor rule; the κ targets; and the rule that human labels decide a gate.
-The harness implements the metric fixtures, the corpus and gold validation, scoring,
-and the agreement command.
+ADR-011 及其评测工具已经绑定了单次运行所测量的内容：RET-1/2/3、CIT-1..CIT-5b、LAT-*
+与 RES-*；60/40 分层切分与留出计数；首轮下限规则；κ 目标；以及人工标签决定关卡的
+规则。评测工具实现了指标夹具、语料与金标准校验、评分以及一致性命令。
 
-Five things are missing for a comparison-heavy study:
+对于一项以比较为主的研究，还缺少五样东西：
 
-1. **Comparison arms.** The harness scores the product's default configuration. It
-   does not define the baseline retrieval configurations or the citation-reference
-   forms that the anchor design is meant to beat.
-2. **Ablations.** Nothing measures what origin separation (ADR-007) or the
-   verification gate (ADR-007 "Generation and verification") contribute to the
-   citation metrics.
-3. **Stability numbers.** ADR-006 states that anchors survive re-chunking,
-   re-embedding, re-parsing, and source changes. Its Verification list asserts that
-   at unit level; there is no aggregate, run-level measurement.
-4. **An executed agreement protocol.** ADR-011 §3.3 and the annotation guide §7
-   define κ targets and the `agreement` command exists, but no κ has been measured.
-   The files in `eval/runs/agreement/` are metric fixtures, not evidence.
-5. **A human evaluation of answers.** The gold set has 60 queries (36 dev, 24
-   held-out) and the annotation rubric is frozen, but there are no answers and no
-   human labels yet.
+1. **比较臂。** 评测工具评的是产品的默认配置。它没有定义基线检索配置，也没有定义锚点
+   设计意在超越的引用参考形态。
+2. **消融。** 没有任何测量说明 origin 分离（ADR-007）或校验门禁（ADR-007“生成与校验”）
+   对引用指标的贡献。
+3. **稳定性数字。** ADR-006 声称锚点能经受重新分块、重新嵌入、重新解析与来源变化。
+   其验证清单在单元层面断言了这一点；但没有聚合的运行级测量。
+4. **已执行的一致性协议。** ADR-011 §3.3 与标注指南 §7 定义了 κ 目标且存在
+   `agreement` 命令，但尚未测量任何 κ。`eval/runs/agreement/` 中的文件是指标夹具，
+   不是证据。
+5. **回答的人工评测。** 金标准集有 60 条查询（36 开发、24 留出），评分标准已冻结，
+   但还没有回答，也没有人工标签。
 
-None of this moves G4. It attaches to the gate tracking issue after G4 closes.
+这些都不推动 G4。它在 G4 关闭后附加到关卡追踪议题。
 
-## 2. Entry criteria
+## 2. 进入标准
 
-Every experiment below assumes all of these hold. A missing item is a G4 gap to
-record in the G4 evidence, not something this plan patches.
+下文每个实验都假设以下各项全部成立。缺失项是需要在 G4 证据中记录的 G4 缺口，而不是由
+本计划修补的东西。
 
-| Criterion | Source |
+| 标准 | 来源 |
 |---|---|
-| G4 is closed and run 1 exists: a baseline report on the dev split with 95% intervals, and `floors.json` set from run 1 | ADR-011 §7.3, [baseline policy](baselines/README.md) |
-| The corpus manifest is complete (60 documents; the private slice recorded) and the 15 public PDF spans exist as gold `v3`, or the report names the gold version it could score | ADR-011 §1.1, ADR-016 §5 |
-| The default embedding tier is chosen by Recall@10 on the dev split (S4b) | Issue #9 checklist, ADR-011 open question 1 |
-| Agreement on the run-1 overlap sample is recorded before the baseline is published | [baseline policy](baselines/README.md) rule 2 |
-| The baseline report names its corpus, gold, split, hardware fingerprint, and held-out run count | ADR-011 §6.4 |
+| G4 已关闭且第 1 次运行存在：开发集上的基线报告带 95% 区间，且 `floors.json` 由第 1 次运行设定 | ADR-011 §7.3、[基线策略](baselines/README.md) |
+| 语料清单完整（60 篇文档；私有切片已记录），且 15 篇公开 PDF 的 span 作为 gold `v3` 存在，或报告注明其能评分的金标准版本 | ADR-011 §1.1、ADR-016 §5 |
+| 默认嵌入层级由开发集上的 Recall@10 选定（S4b） | 议题 #9 检查清单、ADR-011 开放问题 1 |
+| 发布基线前已记录第 1 次运行重叠样本的一致性 | [基线策略](baselines/README.md) 规则 2 |
+| 基线报告注明其语料、金标准、切分、硬件指纹与留出运行次数 | ADR-011 §6.4 |
 
-## 3. Experiment matrix
+## 3. 实验矩阵
 
-| ID | Question | Split | Metrics | Human labels |
+| ID | 问题 | 切分 | 指标 | 人工标签 |
 |---|---|---|---|---|
-| E1 | Is hybrid retrieval justified by stratum, and does a reranker earn its latency? | dev | RET-1/2/3 by stratum, LAT-1, RES-1/2 | no |
-| E2 | What does the anchor reference form buy over chunk ID, page/section, or quote only — at equal evidence? | dev | CIT-1 per form, STB-1..3 | no |
-| E3 | How much of citation correctness comes from origin separation and the verification gate? | dev | CIT-1/2/3/4, ORG-1, VER-1 | yes |
-| E4 | Do citations survive a source change, a re-parse, and a re-index? | dev | STB-1, STB-2, STB-3 per form | no |
-| E5 | On queries never used for tuning, do answers cite what supports them? | held-out | CIT-1..CIT-5b, RET-1/2/3, LAT-* | yes |
+| E1 | 混合检索按分层是否合理，重排器是否值回其延迟？ | 开发 | 按分层的 RET-1/2/3、LAT-1、RES-1/2 | 否 |
+| E2 | 在证据相同的前提下，锚点参考形态比 chunk ID、页码/章节或纯引文多带来什么？ | 开发 | 各形态的 CIT-1、STB-1..3 | 否 |
+| E3 | 引用正确性有多少来自 origin 分离与校验门禁？ | 开发 | CIT-1/2/3/4、ORG-1、VER-1 | 是 |
+| E4 | 引用能否经受来源变化、重新解析与重新索引？ | 开发 | 各形态的 STB-1、STB-2、STB-3 | 否 |
+| E5 | 在从未用于调优的查询上，回答是否引用了支持它们的证据？ | 留出 | CIT-1..CIT-5b、RET-1/2/3、LAT-* | 是 |
 
-### E1 — Retrieval baselines by stratum
+### E1 — 按分层的检索基线
 
-**Question.** Dense + sparse retrieval with RRF is the product default (ADR-011 §1.3).
-Q3 and Q4 exist to show the two legs fail on different queries; a single combined
-number would hide that.
+**问题。** 稠密 + 稀疏检索配 RRF 是产品默认（ADR-011 §1.3）。Q3 与 Q4 的存在是为了
+表明两条腿在不同查询上失败；合并成一个数字会掩盖这一点。
 
-**Arms.**
+**实验臂。**
 
-| Arm | Configuration |
+| 实验臂 | 配置 |
 |---|---|
-| E1-a | Dense only (the S4b-pinned BGE-M3 tier) |
-| E1-b | Sparse only (BM25-style lexical retrieval) |
-| E1-c | Dense + sparse with RRF — product default |
-| E1-d | Hybrid + rerank — opt-in tier (S5) |
+| E1-a | 仅稠密（S4b 固定的 BGE-M3 层级） |
+| E1-b | 仅稀疏（BM25 风格词汇检索） |
+| E1-c | 稠密 + 稀疏配 RRF——产品默认 |
+| E1-d | 混合 + 重排——可选层级（S5） |
 
-**Method.** Dev split only (36 queries: 33 answerable, 3 Q5). Run each arm, score
-with `python -m indexa_eval score`, and report RET-1/2/3 overall and for Q1–Q4
-separately, LAT-1 P50/P95, and RES-1/2. Compare each arm with E1-c using the paired
-bootstrap over queries (10,000 resamples, 95% interval); a difference is reported
-only when the interval excludes zero (ADR-011 §7.4). No human labels.
+**方法。** 仅开发集（36 条查询：33 条可回答、3 条 Q5）。运行每个实验臂，用
+`python -m indexa_eval score` 评分，报告总体与 Q1–Q4 各自的 RET-1/2/3、LAT-1 P50/P95
+以及 RES-1/2。用按查询的配对 bootstrap（10,000 次重采样，95% 区间）将每个实验臂与
+E1-c 比较；只有区间排除零时才报告差异（ADR-011 §7.4）。不需要人工标签。
 
-**Note on E1-d.** On the reference CPU, S5 measured 14–48 s to rerank fifty
-candidates against the 800 ms LAT-1 budget. If no GPU tier exists at the time, E1-d
-is reported as latency-infeasible with the S5 numbers instead of being run at
-60-query scale. That is a result, not a missing row.
+**关于 E1-d。** 在参考 CPU 上，S5 测得对五十个候选重排耗时 14–48 s，而 LAT-1 预算为
+800 ms。如果当时没有 GPU 层级，E1-d 报告为延迟不可行并附上 S5 数字，而不是在 60 条查询
+规模上运行。这是一项结果，而不是缺失的行。
 
-### E2 — Citation-representation baselines
+### E2 — 引用表示基线
 
-**Question.** A chunk-citation RAG, a page/section RAG, and a quote-only RAG all
-cite "evidence". What does the anchor form — `(extraction_id, char_start, char_end,
-quote_hash)` (ADR-006) — add?
+**问题。** 基于 chunk 引用的 RAG、基于页码/章节的 RAG 和仅引文的 RAG 都在引用“证据”。
+锚点形态——`(extraction_id, char_start, char_end, quote_hash)`（ADR-006）——增加了什么？
 
-**Arms** (the same cited spans in all four; only the reference record changes):
+**实验臂**（四个臂引用相同的 span；只有引用记录变化）：
 
-| Arm | Reference record |
+| 实验臂 | 引用记录 |
 |---|---|
-| E2-a | Anchor: extraction id, Unicode code-point offsets, quote hash — product |
-| E2-b | Chunk ID in a fixed `IndexGeneration` |
-| E2-c | Page and section only (`page_start`, `page_end`, `section_path`) |
-| E2-d | Quote text only, no offsets |
+| E2-a | 锚点：extraction id、Unicode 码点偏移、引文哈希——产品 |
+| E2-b | 固定 `IndexGeneration` 中的 chunk ID |
+| E2-c | 仅页码与章节（`page_start`、`page_end`、`section_path`） |
+| E2-d | 仅引文文本，无偏移 |
 
-**Method.** A projection over one frozen run file. The harness derives each variant
-from the anchor: the chunk that contains it, the extraction's page map and section
-tree, and the quoted text. Every arm therefore cites the same evidence, so CIT-2,
-CIT-3, and CIT-4 are identical across arms and need one set of human labels, or
-none when the comparison is reported on deterministic metrics alone.
+**方法。** 在一个已冻结运行文件上做投影。评测工具从锚点派生每个变体：包含它的 chunk、
+extraction 的页码映射与章节树，以及引文文本。因此每个实验臂引用相同的证据，CIT-2、
+CIT-3 与 CIT-4 在各臂之间完全相同，只需要一套人工标签——当比较仅报告确定性指标时则
+不需要。
 
-CIT-1 in the unchanged index is deterministic per form. The resolution rule for
-each form (for example: a page/section reference resolves only if the page and
-section uniquely determine the quoted span) is fixed in ADR-017 before code. The
-arms are evaluated again under the E4 events. No product change; no second
-generation run.
+在未改动的索引中，CIT-1 对每种形态都是确定性的。每种形态的解析规则（例如：页码/章节
+引用只有在页码与章节唯一确定被引 span 时才解析成功）在编码之前固定于 ADR-017。各臂在
+E4 事件下再次评估。不改动产品；不运行第二次生成。
 
-### E3 — Pipeline ablations
+### E3 — 流水线消融
 
-**Question.** Origin separation (ADR-007) and the verification gate (ADR-007) are
-design decisions, not free features. What do they contribute?
+**问题。** origin 分离（ADR-007）与校验门禁（ADR-007）是设计决策，不是免费功能。它们
+贡献了什么？
 
-**Arms** (evaluation-only; never reachable from the shipped product):
+**实验臂**（仅用于评测；发布的产品永远无法触达）：
 
-| Arm | What is removed | Expected failure it exposes |
+| 实验臂 | 移除什么 | 暴露的预期失败 |
 |---|---|---|
-| E3-a | Origin separation: AI inference is rendered like a source-backed claim — no `Inference:` marker, no separate AI origin | model inference presented as source support |
-| E3-b | Verification gate: citations are rendered without the structural check (references exist, spans resolve, quote hash matches) and the semantic check | unresolvable or unsupported citations rendered as supported |
+| E3-a | origin 分离：AI 推理像来源支持的 claim 一样渲染——没有 `Inference:` 标记，没有独立的 AI origin | 模型推理被呈现为来源支持 |
+| E3-b | 校验门禁：引用渲染时跳过结构检查（引用存在、span 可解析、引文哈希匹配）与语义检查 | 不可解析或无支持的引用被渲染为有支持 |
 
-**Metrics.** Proposed new IDs, fixed in ADR-017 before implementation: **ORG-1**,
-the fraction of factual sentences that assert model inference and are presented as
-source-supported; **VER-1**, rendered citations that fail verification or support;
-plus CIT-1, CIT-2, CIT-3, and CIT-4 under each arm, labelled with the annotation
-guide, blind to configuration (ADR-011 §3.2 rule 2).
+**指标。** 提议的新 ID，在实现之前固定于 ADR-017：**ORG-1**，断言模型推理且被呈现为
+来源支持的事实性句子比例；**VER-1**，未通过校验或支持的已渲染引用；加上每个实验臂下的
+CIT-1、CIT-2、CIT-3 与 CIT-4，用标注指南标注并对配置盲评（ADR-011 §3.2 规则 2）。
 
-**Constraint.** An ablation arm may never be the default path. Implementation is
-either a harness wrapper around the product's service layer or a research-only
-configuration that cannot be enabled in a release build. A test must show the
-default path, schema, API contract, and hard invariants are unchanged (ADR-007
-invariants C4 and C10 in particular).
+**约束。** 消融实验臂绝不可以是默认路径。实现要么是包裹产品服务层的评测工具封装，要么
+是发布构建中无法启用的仅研究配置。测试必须证明默认路径、schema、API 契约与硬性不变量
+保持不变（尤其是 ADR-007 不变量 C4 与 C10）。
 
-### E4 — Stability: stale citation survival
+### E4 — 稳定性：过时引用的存活
 
-**Question.** ADR-006 claims a citation survives re-chunking, re-embedding,
-re-parsing, and a source change. Measure it on a run instead of asserting it.
+**问题。** ADR-006 声称引用能经受重新分块、重新嵌入、重新解析与来源变化。要在运行上
+测量它，而不是断言它。
 
-**Proposed metrics** (IDs and exact resolution semantics fixed in ADR-017):
+**提议的指标**（ID 与精确解析语义在 ADR-017 中固定）：
 
-| ID | Event | A citation survives when … |
+| ID | 事件 | 引用存活的条件是…… |
 |---|---|---|
-| STB-1 | Source gains a new `ContentVersion` (file edited) and is re-indexed | it still resolves to the exact quoted text in the original extraction |
-| STB-2 | A new `Extraction` is created for the same `ContentVersion` (re-parse) | it still resolves to the original text (ADR-006 "Re-parsing") |
-| STB-3 | A new `IndexGeneration` is built with a different chunker or embedding model (re-index) | it still resolves (ADR-006 "Re-indexing") |
+| STB-1 | 来源获得新的 `ContentVersion`（文件被编辑）并重新索引 | 它仍能解析到原始 extraction 中的精确引用文本 |
+| STB-2 | 为同一 `ContentVersion` 创建新的 `Extraction`（重新解析） | 它仍能解析到原始文本（ADR-006“重新解析”） |
+| STB-3 | 用不同分块器或嵌入模型构建新的 `IndexGeneration`（重新索引） | 它仍能解析（ADR-006“重新索引”） |
 
-**Method.** Take one frozen run file and resolve every citation, for each of the
-four E2 forms, through the product's resolution path before and after each event.
-The event runs on an isolated copy of the store; the original run and store are
-never mutated. Deterministic; no human labels. Events are reproducible from a
-recorded script and commit: STB-3 can re-chunk with a second chunk size and
-re-embed with the smaller tier; STB-2 uses the documented alternate parser
-configuration until a second parser version exists. ADR-006 Verification items 2–4
-already assert this at unit level; E4 turns the assertion into numbers. The anchor
-arm is expected to survive 100% of events; any exception is a finding.
+**方法。** 取一个已冻结运行文件，在每个事件前后，对四种 E2 形态的每条引用都通过产品
+的解析路径解析。事件在存储的隔离副本上运行；原始运行与存储从不被改动。确定性；不需要
+人工标签。事件可由记录的脚本与提交复现：STB-3 可以用第二种分块大小重新分块并用较小层级
+重新嵌入；STB-2 在第二个解析器版本存在之前使用有记录的备选解析器配置。ADR-006 验证
+第 2–4 项已经在单元层面断言了这一点；E4 把断言变成数字。锚点实验臂预计在 100% 的事件中
+存活；任何例外都是一个发现。
 
-### E5 — Human evaluation on the held-out split
+### E5 — 留出集上的人工评测
 
-**Question.** On queries never used for tuning, do answers cite evidence that
-supports them, and does the system abstain correctly?
+**问题。** 在从未用于调优的查询上，回答是否引用了支持它们的证据，系统是否正确弃答？
 
-**Run.** Declare the milestone first, then run the 24 held-out queries (Q1 8, Q2 6,
-Q3 4, Q4 4, Q5 2) once with `--record-heldout`, which increments
-`docs/eval/baselines/heldout-runs.json`. ADR-011 §4 allows one held-out run per
-milestone. If G4 already consumes the G4 held-out run, E5 belongs to the next named
-milestone and the milestone is declared before the run. No rerun after seeing a
-result.
+**运行。** 先声明里程碑，然后用 `--record-heldout` 对 24 条留出查询（Q1 8、Q2 6、
+Q3 4、Q4 4、Q5 2）运行一次，该参数递增
+`docs/eval/baselines/heldout-runs.json`。ADR-011 §4 允许每个里程碑一次留出运行。如果
+G4 已消耗了 G4 留出运行，E5 属于下一个具名里程碑，且里程碑在运行前声明。看到结果后
+不得重跑。
 
-**Labels.** CIT-2 per citation, CIT-3 and CIT-4 per factual sentence, CIT-5 and
-CIT-5b per answer, using the annotation guide; the 20% overlap sample goes through
-§4 below and κ is recorded before the report is published.
+**标签。** 按标注指南对每条引用标 CIT-2、每个事实性句子标 CIT-3 与 CIT-4、每个回答标
+CIT-5 与 CIT-5b；20% 重叠样本走下文 §4，且 κ 在报告发布前记录。
 
-**Output.** A baseline report with 95% intervals, the ship targets compared, and any
-missed target recorded with its number, cause, and plan (ADR-011 §7.3 rule 3).
+**输出。** 带 95% 区间的基线报告、比较的发布目标，以及任何错过的目标及其数字、原因与
+计划（ADR-011 §7.3 规则 3）。
 
-**On the "20–50 questions" recommendation.** The 24 held-out queries are the human
-evaluation in that band and are already part of gold `v2`. The 36 dev queries may
-be labelled during development; they are not held-out evidence.
+**关于“20–50 个问题”的建议。** 24 条留出查询处于该区间内，是其中的人工评测，并且已经
+是 gold `v2` 的一部分。36 条开发查询可以在开发期间标注；它们不是留出证据。
 
-## 4. The agreement (κ) protocol
+## 4. 一致性（κ）协议
 
-This is the operational form of ADR-011 §3 and annotation guide §7. It is executed
-on every split or arm whose numbers are cited as evidence, and it must be recorded
-before the baseline report is published.
+这是 ADR-011 §3 与标注指南 §7 的操作形态。它在其数字被引为证据的每个切分或实验臂上
+执行，并且必须在基线报告发布前记录。
 
-1. **Input.** A frozen run file for the split being reported, with its sentence
-   segmentation version recorded. Both annotators must see the same answers and the
-   same segmentation.
-2. **Sample.** The overlap sample is fixed at 10 queries and 30 claims by ADR-011
-   §3.1 and annotation guide §7. Gold `v2` has 60 queries, so 20% is 12; the written
-   rule says 10. Until an ADR changes it, use 10 (see open question 1).
-3. **Annotators.** An external second annotator is preferred. If none is available,
-   the same annotator labels the sample at two points at least 48 hours apart; the
-   result is reported as self-agreement and never as inter-annotator agreement
-   (ADR-011 §3.1).
-4. **Blinding.** The annotator sees the question, the answer, and the cited
-   evidence — never the configuration, arm, model, or settings (ADR-011 §3.2 rule 2).
-5. **Labels.** Per citation: `supported`. Per factual sentence: `cited`, `inferred`,
-   `supported`. Per sampled query: the gold spans. The annotation guide defines
-   each label.
-6. **Files.** Two sets of JSONL files matching the harness schema, stored outside
-   version control under `eval/runs/agreement/<label>/`:
-   `citations-a.jsonl`, `citations-b.jsonl`, `sentences-a.jsonl`,
-   `sentences-b.jsonl`, `queries-a.jsonl`, `queries-b.jsonl`.
-7. **Command.**
+1. **输入。** 正在报告的切分的已冻结运行文件，记录其句子切分版本。两位标注者必须看到
+   相同的回答与相同的切分。
+2. **样本。** ADR-011 §3.1 与标注指南 §7 将重叠样本固定为 10 条查询与 30 条 claim。
+   Gold `v2` 有 60 条查询，所以 20% 是 12；书面规则写的是 10。在 ADR 修改之前使用 10
+   （见开放问题 1）。
+3. **标注者。** 优先使用外部第二标注者。如果没有，同一标注者在相隔至少 48 小时的两个
+   时间点标注样本；结果报告为自一致性，绝不报告为标注者间一致性（ADR-011 §3.1）。
+4. **盲评。** 标注者看到问题、回答与被引证据——绝不看到配置、实验臂、模型或设置
+   （ADR-011 §3.2 规则 2）。
+5. **标签。** 每条引用：`supported`。每个事实性句子：`cited`、`inferred`、`supported`。
+   每条抽样查询：金标准 span。标注指南定义每个标签。
+6. **文件。** 两套符合评测工具 schema 的 JSONL 文件，存放在版本控制之外的
+   `eval/runs/agreement/<label>/`：`citations-a.jsonl`、`citations-b.jsonl`、
+   `sentences-a.jsonl`、`sentences-b.jsonl`、`queries-a.jsonl`、`queries-b.jsonl`。
+7. **命令。**
    `uv run python -m indexa_eval agreement --citation-a … --citation-b …
    --sentence-a … --sentence-b … --queries-a … --queries-b …
    --json docs/eval/baselines/<date>-<label>-agreement.json`
-   Citation labels match by `(query_id, citation_index)`; sentence labels by
-   `(query_id, sentence text)`; gold spans by intersection-over-union ≥ 0.5, scored
-   as micro Dice. Items present in only one file are reported as `missing` and not
-   scored; a large `missing` count means the two files label different units.
-8. **Targets.** Cohen's κ ≥ 0.70 on CIT-2 labels and ≥ 0.70 on CIT-3/CIT-4 sentence
-   labels; gold-span agreement ≥ 0.80. The command exits non-zero below target and
-   when κ is undefined (one label used throughout), because an undefined κ cannot
-   verify a gate.
-9. **If below target.** The rubric, not the annotator, is assumed to be the problem
-   (ADR-011 §3.3): rewrite the relevant guide section, re-annotate the sample, and
-   re-measure before publishing. Targets are not lowered.
-10. **Adjudication.** Resolve every disagreement in a written session; append the
-    resolution and its reason to the annotation guide §9 change log; the adjudicated
-    label becomes gold.
-11. **Recording.** The agreement JSON is committed next to the baseline report, the
-    report names the figure and whether it is inter-annotator or self-agreement, and
-    no baseline is published without it ([baseline policy](baselines/README.md) rule 2).
-    The files in `eval/runs/agreement/` today are metric fixtures; a real κ has not
-    been measured.
+   引用标签按 `(query_id, citation_index)` 匹配；句子标签按 `(query_id, sentence text)`
+   匹配；金标准 span 按交并比 ≥ 0.5 匹配，以微 Dice 评分。只出现在一个文件中的条目
+   报告为 `missing` 且不计分；大量 `missing` 意味着两个文件标注了不同单元。
+8. **目标。** CIT-2 标签上的 Cohen's κ ≥ 0.70，CIT-3/CIT-4 句子标签上 ≥ 0.70；金标准
+   span 一致性 ≥ 0.80。命令在低于目标以及 κ 未定义（全程只用一个标签）时以非零退出，
+   因为未定义的 κ 无法验证关卡。
+9. **低于目标时。** 假定问题在评分标准，而非标注者（ADR-011 §3.3）：重写指南相关章节，
+   重新标注样本，并在发布前重新测量。不降低目标。
+10. **裁决。** 在书面会议中解决每个分歧；将解决方式与原因追加到标注指南 §9 变更日志；
+    裁决后的标签成为金标准。
+11. **记录。** 一致性 JSON 与基线报告一起提交，报告注明该数字以及它是标注者间一致性
+    还是自一致性；没有它不发布任何基线（[基线策略](baselines/README.md) 规则 2）。
+    今天 `eval/runs/agreement/` 中的文件是指标夹具；尚未测量真实 κ。
 
-## 5. Sequencing after G4
+## 5. G4 之后的顺序
 
-| Stage | Trigger | Work | Output |
+| 阶段 | 触发 | 工作 | 产出 |
 |---|---|---|---|
-| 0 Pre-baseline | G4 run 1 exists on dev | Agreement protocol (§4) on the run-1 overlap sample; adjudication | κ record; the baseline may be published |
-| 1 G4 baseline | G4 closes | Run-1 report and floors | `docs/eval/baselines/<date>-mvp0-run1.{md,json}`, `floors.json` |
-| 2 Deterministic comparisons | Stage 1 | E1, E2, E4 on the dev split | Reports; no human labels |
-| 3 Ablations | ADR-017 accepted | E3 on the dev split with human labels | Ablation report |
-| 4 Held-out milestone | Milestone declared | E5: 24 held-out queries once, human labels, κ on the overlap sample | Held-out report; ledger updated |
-| 5 Write-up | Stage 4 | Put retrieval, citation, and stability numbers into the paper; decide between a JOSS revision and a preprint | Updated draft |
+| 0 基线前 | G4 第 1 次运行在开发集上存在 | 在第 1 次运行重叠样本上执行一致性协议（§4）；裁决 | κ 记录；可发布基线 |
+| 1 G4 基线 | G4 关闭 | 第 1 次运行报告与下限 | `docs/eval/baselines/<date>-mvp0-run1.{md,json}`、`floors.json` |
+| 2 确定性比较 | 阶段 1 | 在开发集上运行 E1、E2、E4 | 报告；不需要人工标签 |
+| 3 消融 | ADR-017 已接受 | 在开发集上运行带人工标签的 E3 | 消融报告 |
+| 4 留出里程碑 | 声明里程碑 | E5：24 条留出查询运行一次、人工标签、重叠样本 κ | 留出报告；更新台账 |
+| 5 撰写 | 阶段 4 | 把检索、引用与稳定性数字写入论文；决定投稿还是预印本 | 更新草稿 |
 
-## 6. What stays fixed
+## 6. 保持固定的内容
 
-- ADR-011 §2 metric definitions, §3 annotation rules and targets, §4 splits and
-  held-out counting, §5 human-first judges, and §7 thresholds and the floor rule
-  are binding. This plan adds arms and proposes new IDs; it does not change existing
-  ones.
-- New definitions — the four citation-reference forms, the ablation arms, STB-1..3,
-  ORG-1, and VER-1 — go into an ADR (proposed ADR-017) **before** any code computes
-  them. Definitions before implementation is the rationale of ADR-011.
-- Ablation arms never change the product default path, schema, or API contract, and
-  the hard invariants in `AGENTS.md` stay green.
-- Human labels decide a gate; an LLM judge may fail a build but cannot pass one and
-  is never averaged with human scores (ADR-011 §5).
-- A change to the corpus or the gold set creates a new version and a new baseline
-  (ADR-011 §1.4).
+- ADR-011 §2 指标定义、§3 标注规则与目标、§4 切分与留出计数、§5 人工优先的裁判，
+  以及 §7 阈值与下限规则具有约束力。本计划增加实验臂并提出新 ID；它不改变既有内容。
+- 新定义——四种引用参考形态、消融实验臂、STB-1..3、ORG-1 与 VER-1——必须在任何代码
+  计算它们**之前**写入 ADR（提议 ADR-017）。定义先于实现是 ADR-011 的理由。
+- 消融实验臂绝不改变产品默认路径、schema 或 API 契约，且 `AGENTS.md` 中的硬性不变量
+  保持常绿。
+- 人工标签决定关卡；LLM 裁判可以让构建失败，但不能通过关卡，也绝不与人工分数平均
+  （ADR-011 §5）。
+- 对语料或金标准集的修改会创建新版本与新基线（ADR-011 §1.4）。
 
-## 7. Open questions
+## 7. 未决问题
 
-1. Keep the overlap sample at 10 queries (the written rule) or scale to 12 for gold
-   `v2`'s 60 queries?
-2. Is an external second annotator available for the post-G4 milestone (ADR-011
-   open question 4)?
-3. Are ablation arms a harness wrapper around the service layer, or a research-only
-   product flag? ADR-017 decides; the release build must not expose either.
-4. What exactly does "resolves" mean for page/section and quote-only references —
-   the exact quoted span, or a region that contains it?
-5. Which concrete re-parse and re-index events stand in for STB-2 and STB-3 until a
-   second parser version and a second embedding tier exist?
-6. Should an external reference point (for example BEIR) be reported alongside the
-   internal numbers (ADR-011 open question 5)?
+1. 将重叠样本保持在 10 条查询（书面规则），还是为 gold `v2` 的 60 条查询扩大到 12？
+2. G4 之后的里程碑是否有外部第二标注者可用（ADR-011 开放问题 4）？
+3. 消融实验臂是围绕服务层的评测工具封装，还是仅研究用的产品开关？由 ADR-017 决定；
+   发布构建不得暴露其中任何一种。
+4. 对页码/章节与仅引文引用，“解析成功”的确切含义是什么——精确的被引 span，还是包含
+   它的一个区域？
+5. 在第二个解析器版本与第二个嵌入层级出现之前，哪些具体的重新解析与重新索引事件代表
+   STB-2 与 STB-3？
+6. 是否应在内部数字之外报告外部参照点（例如 BEIR）（ADR-011 开放问题 5）？

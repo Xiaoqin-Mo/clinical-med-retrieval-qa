@@ -1,30 +1,36 @@
-# ADR-002: Knowledge Base Metadata Isolation
+# ADR-002: 知识库元数据隔离
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#1](https://github.com/BerryUIKI/Indexa/issues/1)
-- **Related:** ADR-003 (vector isolation), ADR-012 (server tenancy)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#1](https://github.com/BerryUIKI/Indexa/issues/1)
+- **相关：** ADR-003（向量隔离）、ADR-012（服务器版多租户）
 
-## Context
+## 背景
 
-The Knowledge Base (KB) is the primary data and security boundary. The desktop product is single-user; the Server Edition will be multi-tenant. SQLite has no row-level security, while PostgreSQL does.
+知识库（KB）是主要的数据与安全边界。桌面产品为单用户；服务器版将支持多租户。SQLite
+没有行级安全，PostgreSQL 有。
 
-Two enforcement models were considered:
+考虑过两种强制模型：
 
-- **A. One SQLite database per KB.** Physical isolation; delete/export is a file operation; corruption is contained. But migrations must run across N databases, connections and cross-KB administration grow with KB count, and the model does not map to a multi-tenant PostgreSQL deployment.
-- **B. One database per installation with row-level KB scoping.** One migration path, one connection pool, simple cross-KB administration, and a direct mapping to PostgreSQL with row-level security later. Isolation depends on the storage layer enforcing a scope.
+- **A. 每个知识库一个 SQLite 数据库。** 物理隔离；删除/导出是文件操作；损坏被限制在
+  单个库内。但迁移需要在 N 个数据库上运行，连接与跨知识库管理会随知识库数量增长，
+  而且该模型无法映射到多租户 PostgreSQL 部署。
+- **B. 每次安装一个数据库，按行级知识库作用域隔离。** 单一迁移路径、单一连接池、
+  跨知识库管理简单，并且可直接映射到将来带行级安全的 PostgreSQL。隔离依赖于存储层
+  强制执行作用域。
 
-The architecture review recommended B, with structural constraints and negative tests.
+架构评审推荐方案 B，并配以结构性约束和负向测试。
 
-## Decision
+## 决策
 
-Adopt **option B**: a single SQLite database per installation, with KB scoping enforced by schema and the storage layer.
+采用**方案 B**：每次安装使用单个 SQLite 数据库，由 schema 与存储层强制知识库作用域。
 
-### Schema rules
+### Schema 规则
 
-1. Every user-data table has `kb_id TEXT NOT NULL`.
-2. Business keys are unique on `(kb_id, id)`; a table's primary key is either `(kb_id, id)` or `id` with a unique constraint on `(kb_id, id)`.
-3. Every reference uses a composite foreign key that includes `kb_id`, for example:
+1. 每张用户数据表都有 `kb_id TEXT NOT NULL`。
+2. 业务键在 `(kb_id, id)` 上唯一；表的主键要么是 `(kb_id, id)`，要么是 `id` 加
+   `(kb_id, id)` 上的唯一约束。
+3. 每个引用都使用包含 `kb_id` 的复合外键，例如：
 
    ```sql
    CREATE TABLE documents (
@@ -45,97 +51,110 @@ Adopt **option B**: a single SQLite database per installation, with KB scoping e
    ) STRICT;
    ```
 
-4. `PRAGMA foreign_keys = ON` is set on every connection.
-5. Deleting a KB is a scoped transaction plus an outbox event. It removes the KB's rows, vectors, and managed blobs; it never touches source files or other KBs.
+4. 每个连接都设置 `PRAGMA foreign_keys = ON`。
+5. 删除知识库是一个带作用域的事务加一条 outbox 事件。它移除该知识库的行、向量和受管
+   blob；绝不触碰源文件或其他知识库。
 
-### Scope rules
+### 作用域规则
 
-1. The storage layer exposes repositories constructed with an explicit `Scope(tenant_id, kb_id, principal_id)`. There is no unscoped constructor and no default scope.
-2. Every repository method uses the scope's `kb_id` in its predicates and writes.
-3. SQL is written only inside `storage/`. An architecture test fails if SQL appears outside that package.
-4. A startup schema audit introspects `sqlite_master` and fails if any user-data table lacks `kb_id` or any reference lacks `kb_id` in its foreign key.
+1. 存储层暴露的仓储必须使用显式 `Scope(tenant_id, kb_id, principal_id)` 构造。不存在
+   无作用域构造函数，也没有默认作用域。
+2. 每个仓储方法都在谓词与写入中使用作用域的 `kb_id`。
+3. SQL 只写在 `storage/` 内。如果 SQL 出现在该包之外，架构测试会失败。
+4. 启动时的 schema 审计会内省 `sqlite_master`：如果任何用户数据表缺少 `kb_id`，或任何
+   引用的外键缺少 `kb_id`，则失败。
 
-### Deduplication rules
+### 去重规则
 
-1. Deduplication is strictly per KB: `content_blobs` is keyed by `(kb_id, content_hash)` and blobs live under `blobs/{kb_id}/{hash[:2]}/{hash}`.
-2. No cross-KB hash lookup is exposed. Importing content that exists in another KB creates a new Source in the target KB and does not reveal the other KB's existence.
-3. Error messages are uniform ("not accessible") and do not distinguish "missing" from "belongs to another KB".
+1. 去重严格按知识库进行：`content_blobs` 以 `(kb_id, content_hash)` 为键，blob 存放
+   在 `blobs/{kb_id}/{hash[:2]}/{hash}` 下。
+2. 不暴露任何跨知识库的哈希查询。导入已存在于另一个知识库中的内容时，在目标知识库
+   中创建一个新的 Source，且不泄露另一个知识库的存在。
+3. 错误信息统一（“无法访问”），不区分“不存在”与“属于另一个知识库”。
 
-### Export and backup
+### 导出与备份
 
-- Per-KB export is a logical operation: a manifest plus rows and blobs filtered by `kb_id`.
-- A full backup may contain all KBs, but restore and export are always scoped.
-- Per-KB encryption is not part of this decision; see the revisit condition.
+- 单知识库导出是逻辑操作：一个清单加上按 `kb_id` 过滤的行与 blob。
+- 全量备份可以包含所有知识库，但恢复与导出始终带作用域。
+- 单知识库加密不属于本决策；见重新审视条件。
 
-### Server Edition
+### 服务器版
 
-The same schema shape is retained with `tenant_id` added. PostgreSQL row-level security will be a second line of defense (ADR-012). The composite foreign key and `Scope` rules remain.
+保留相同的 schema 形态并增加 `tenant_id`。PostgreSQL 行级安全将作为第二道防线
+（ADR-012）。复合外键与 `Scope` 规则保持不变。
 
-## Rationale
+## 理由
 
-- One migration path and one connection pool; no N-database migration runner.
-- Composite foreign keys make cross-KB references impossible at the schema level.
-- The model maps directly to PostgreSQL with tenant/KB scoping and RLS.
-- Cross-KB administration (listing, storage statistics, deletion confirmation) is simple.
-- The residual risk is a storage-layer bug that omits a predicate; this is mitigated by scoped repositories, SQL confinement, schema audits, and canary tests.
+- 单一迁移路径与单一连接池；不需要 N 个数据库的迁移执行器。
+- 复合外键在 schema 层面使跨知识库引用不可能发生。
+- 该模型可直接映射到带租户/知识库作用域与 RLS 的 PostgreSQL。
+- 跨知识库管理（列出、存储统计、删除确认）简单。
+- 残余风险是存储层缺陷漏掉某个谓词；通过带作用域的仓储、SQL 边界、schema 审计和
+  金丝雀测试缓解。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**A. Database per KB.** Rejected for the MVP. It offers the strongest physical isolation and per-KB encryption, but requires cross-database migrations and connections, complicates cross-KB administration, and does not map to the Server Edition. It remains a valid export form and a revisit option.
+**A. 每个知识库一个数据库。** MVP 阶段否决。它提供最强的物理隔离与单知识库加密，
+但需要跨数据库迁移与连接，使跨知识库管理复杂化，且无法映射到服务器版。它仍是一种
+有效的导出形态和可重新审视的选项。
 
-**C. Shared database without composite keys.** Rejected. Relying only on repository filters without schema-level constraints is too weak for a "hard isolation" requirement.
+**C. 共享数据库但不用复合键。** 否决。仅依赖仓储过滤而没有 schema 层面约束，对于
+“硬隔离”要求来说过于薄弱。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- One schema version per installation; simpler upgrades and backups.
-- Foreign keys prevent cross-KB references.
-- Server migration is a configuration and RLS change, not a data-model rewrite.
-- Per-KB export and deletion are well-defined logical operations.
+- 每次安装只有一个 schema 版本；升级与备份更简单。
+- 外键阻止跨知识库引用。
+- 服务器迁移是配置与 RLS 变更，不是数据模型重写。
+- 单知识库导出与删除是定义良好的逻辑操作。
 
-### Negative
+### 负面
 
-- Isolation is enforced by the storage layer, not by the database engine; a bug inside that layer can cross KBs.
-- SQLite cannot provide row-level security; the Server Edition must add RLS.
-- A single database file contains all KBs, so per-KB file-level encryption is not available.
+- 隔离由存储层而非数据库引擎强制；该层内部的一个缺陷就可能跨越知识库。
+- SQLite 无法提供行级安全；服务器版必须增加 RLS。
+- 单个数据库文件包含所有知识库，因此无法提供文件级的单知识库加密。
 
-### Revisit condition
+### 重新审视条件
 
-Revisit option A if any of the following becomes a requirement:
+当以下任一条件成为需求时，重新审视方案 A：
 
-- per-KB encryption at rest with independent keys
-- physical separation of KB data for compliance
-- a deployment where the application process must not be able to open another KB's data at all
+- 使用独立密钥的静态单知识库加密
+- 出于合规要求对知识库数据进行物理分离
+- 部署要求应用进程完全不能打开另一个知识库的数据
 
-## Verification
+## 验证
 
-1. **Schema audit:** startup and CI fail if a user-data table lacks `kb_id` or a foreign key omits it.
-2. **Composite FK test:** inserting a chunk whose `kb_id` differs from its document's `kb_id` fails.
-3. **Scope test:** constructing a repository without a scope fails at the type level; a missing scope at runtime is an error, never a default.
-4. **Canary suite:** two KBs contain unique canary strings; every surface (API, repository, search, export, logs, errors, agent tools) is tested to ensure no canary crosses.
-5. **Deletion test:** deleting KB A leaves KB B intact and never touches source files.
-6. **Dedup test:** identical content in two KBs is deduplicated within each KB only; no cross-KB existence signal is observable.
+1. **Schema 审计：** 如果用户数据表缺少 `kb_id` 或外键遗漏了它，启动与 CI 失败。
+2. **复合外键测试：** 插入一个 `kb_id` 与其文档 `kb_id` 不同的 chunk 会失败。
+3. **作用域测试：** 不提供作用域构造仓储会在类型层面失败；运行时的缺失作用域是
+   错误，绝不是默认值。
+4. **金丝雀套件：** 两个知识库分别包含唯一的金丝雀字符串；测试每个暴露面（API、
+   仓储、搜索、导出、日志、错误、agent 工具）以确保没有金丝雀跨越边界。
+5. **删除测试：** 删除知识库 A 后知识库 B 保持完整，且绝不触碰源文件。
+6. **去重测试：** 两个知识库中的相同内容只在各自知识库内去重；无法观察到任何跨知识库
+   的存在信号。
 
-## Invariants
+## 不变量
 
-| ID | Invariant |
+| ID | 不变量 |
 |---|---|
-| I1 | Every user-data table has `kb_id NOT NULL` |
-| I2 | Every cross-table reference includes `kb_id` in a composite foreign key |
-| I3 | Every repository method requires an explicit `Scope` |
-| I4 | SQL exists only in the storage layer |
-| I5 | Cross-KB references are impossible at the schema level |
-| I6 | Deduplication and hash queries never cross KBs |
-| I7 | Per-KB export and deletion are logically scoped |
-| I8 | Error messages do not reveal the existence of other KBs |
+| I1 | 每张用户数据表都有 `kb_id NOT NULL` |
+| I2 | 每个跨表引用都在复合外键中包含 `kb_id` |
+| I3 | 每个仓储方法都要求显式 `Scope` |
+| I4 | SQL 只存在于存储层 |
+| I5 | 在 schema 层面不可能发生跨知识库引用 |
+| I6 | 去重与哈希查询绝不跨越知识库 |
+| I7 | 单知识库导出与删除在逻辑上带作用域 |
+| I8 | 错误信息不泄露其他知识库的存在 |
 
-## Open questions
+## 未决问题
 
-1. Is per-KB encryption at rest a near-term requirement? If yes, option A should be reconsidered before schema freeze.
-2. Should the full backup be encrypted at the file level, and who holds the key?
-3. What is the retention policy for deleted KB rows and blobs before physical purge?
+1. 静态单知识库加密是否是近期需求？如果是，应在 schema 冻结之前重新考虑方案 A。
+2. 全量备份是否应在文件级加密，密钥由谁持有？
+3. 已删除知识库的行与 blob 在物理清除之前的保留策略是什么？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #1. This decision is binding; changing it requires a superseding ADR.
+由产品负责人在议题 #1 中于 2026-12-01 接受。本决策具有约束力；修改它需要新的取代 ADR。

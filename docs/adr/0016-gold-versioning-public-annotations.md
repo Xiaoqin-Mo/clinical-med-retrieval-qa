@@ -1,79 +1,61 @@
-# ADR-016: Gold Versioning and the Public-Slice Annotations
+# ADR-016: 金标准版本管理与公开切片标注
 
-- **Status:** Accepted (approved 2026-12-08)
-- **Date:** 2026-12-08
-- **Issue:** [#7](https://github.com/BerryUIKI/Indexa/issues/7) (gold delivery), [#9](https://github.com/BerryUIKI/Indexa/issues/9) (G2/G4 gates)
-- **Related:** ADR-011 (evaluation baseline, §1.2, §1.3, §1.4), ADR-009 (the parsing stack the PDF spans wait on)
+- **状态：** 已接受（2026-12-08 批准）
+- **日期：** 2026-12-08
+- **议题：** [#7](https://github.com/BerryUIKI/Indexa/issues/7)（金标准交付）、
+  [#9](https://github.com/BerryUIKI/Indexa/issues/9)（G2/G4 关卡）
+- **相关：** ADR-011（评测基线 §1.2、§1.3、§1.4）、ADR-009（PDF span 等待的解析技术栈）
 
-## Context
+## 背景
 
-ADR-011 §1.2 and §1.3 define the gold set as 150 claims and 50 queries, and §1.4
-freezes it: a corpus is never edited in place, and changing any annotation
-creates a new version. In practice gold `v1` carries no public-slice annotation
-at all — every span is anchored in the synthetic documents — so the twenty
-public documents are corpus content that no metric can score. Recall and
-citation accuracy are measured only against generated prose, which is exactly
-the illusion ADR-011 §7 wants the real slices to catch.
+ADR-011 §1.2 与 §1.3 将金标准集定义为 150 条 claim 与 50 条查询，§1.4 将其冻结：
+语料从不就地编辑，改动任何标注都会创建新版本。实际上 gold `v1` 完全不含公开切片标注——
+每个 span 都锚定在合成文档中——因此二十篇公开文档只是没有任何指标可以评分的语料内容。
+召回率与引用准确率只针对生成的散文测量，而生成散文正是 ADR-011 §7 希望真实切片捕捉的
+幻觉。
 
-Two facts constrain the fix:
+有两个事实约束着修复方案：
 
-1. **Dense text is required.** A gold span is a pair of character offsets into a
-   document's extraction text with the SHA-256 of that substring. PDFs have no
-   committed extraction text until the parsing stack from ADR-009 runs, so
-   fifteen of the twenty public documents cannot be annotated today. The five
-   redistributable Rust book chapters are Markdown and can be.
-2. **The frozen numbers are load-bearing.** The synthetic generator emits the
-   claims and queries that gold `v1` contains, and the harness refuses a gold
-   set whose counts differ from the targets. The synthetic slice must keep its
-   own shape while the gold set grows.
+1. **需要稠密文本。** 金标准 span 是一对指向文档提取文本的字符偏移，加上该子串的
+   SHA-256。在 ADR-009 的解析技术栈运行之前，PDF 没有已提交的提取文本，因此二十篇
+   公开文档中有十五篇今天无法标注。五篇可再分发的 Rust 书章节是 Markdown，可以标注。
+2. **冻结的数字承重。** 合成生成器输出 gold `v1` 包含的 claim 与查询，评测工具拒绝
+   计数与目标不一致的金标准集。合成切片必须在金标准集增长的同时保持自身形态。
 
-## Decision
+## 决策
 
-1. **Annotations are versioned separately from the documents.** The documents,
-   their paths, and their SHA-256 are unchanged, so `eval/corpus/v1` stays as it
-   is and the annotated set lands as `eval/gold/v2`. A new corpus version is
-   created only when a document changes. §1.4's "never edit in place" is honoured
-   by never rewriting `eval/gold/v1`; the harness reads `GOLD_VERSION`, and a run
-   file records corpus and gold versions independently.
-2. **Gold `v2` adds 25 claims and 10 queries, all anchored in the five Markdown
-   chapters.** The claims are single-assertion spans in the prose; the queries
-   are five Q1 (single-document lookup) and five Q2 (multi-document aggregation)
-   so that the new material exercises recall and cross-document retrieval rather
-   than one lookup pattern.
-3. **The stratified 60/40 split stays exact.** Q1 grows to 20 (12 dev, 8 held
-   out) and Q2 to 15 (9 dev, 6 held out); Q3, Q4, and Q5 keep their v1 counts.
-   The gold set is 60 queries: 36 dev, 24 held out.
-4. **The synthetic slice is untouched.** Its own targets are now named
-   `TARGET_*_SYNTHETIC` in `gold.py`, and the generator is checked against those
-   rather than against the merged gold totals.
-5. **The PDF annotations wait for G4.** When the reference extraction exists for
-   the fifteen PDFs, they land as gold `v3` with the same rules; nothing in this
-   decision assumes they can be skipped.
+1. **标注与文档分开做版本管理。** 文档、路径及其 SHA-256 不变，因此 `eval/corpus/v1`
+   保持原样，标注集落在 `eval/gold/v2`。只有文档变化时才创建新的语料版本。§1.4 的
+   “绝不就地编辑”通过从不重写 `eval/gold/v1` 得到遵守；评测工具读取 `GOLD_VERSION`，
+   运行文件分别记录语料版本与金标准版本。
+2. **Gold `v2` 增加 25 条 claim 与 10 条查询，全部锚定在五篇 Markdown 章节中。**
+   claim 是散文中单断言的 span；查询为五条 Q1（单文档查询）与五条 Q2（多文档聚合），
+   使新材料锻炼召回与跨文档检索，而不是只锻炼一种查询模式。
+3. **分层的 60/40 切分保持精确。** Q1 增至 20（12 开发、8 留出），Q2 增至 15
+   （9 开发、6 留出）；Q3、Q4 与 Q5 保持 v1 计数。金标准集为 60 条查询：36 开发、
+   24 留出。
+4. **合成切片不变。** 其自身目标现在在 `gold.py` 中命名为 `TARGET_*_SYNTHETIC`，
+   生成器按这些目标而不是合并后的金标准总数来检查。
+5. **PDF 标注等待 G4。** 当十五篇 PDF 的参考 extraction 存在后，它们按相同规则落在
+   gold `v3`；本决策不假设可以跳过它们。
 
-## Consequences
+## 后果
 
-- Public Chinese prose now appears in retrieval and citation scoring, which the
-  corpus needed: 17 of the 50 documents are Chinese and, until this change, none
-  of them carried gold spans.
-- The baseline must name gold `v2`. No baseline is published yet, so nothing is
-  invalidated — the first baseline measured from here on is a `v2` baseline.
-  ADR-011 §1.3's "50 queries" describes `v1`; the current set is 60, and its
-  sampling error is slightly tighter than the ±0.12 stated for 50.
-- Two gold directories coexist. `eval/gold/v1` is the synthetic-only set that
-  the generator writes; `eval/gold/v2` is what the harness reads. Removing `v1`
-  would break the generator's own output check, so it stays as a frozen artefact.
-- Fifteen PDFs still score nothing. That gap closes at G4, not here.
+- 公开中文散文现在进入检索与引用评分，这正是语料所需要的：50 篇文档中有 17 篇是中文，
+  而在本次改动之前，它们都没有金标准 span。
+- 基线必须注明 gold `v2`。目前尚未发布任何基线，因此没有任何基线失效——从此处测得的
+  第一份基线是 `v2` 基线。ADR-011 §1.3 的“50 条查询”描述的是 `v1`；当前集合为 60 条，
+  其抽样误差略小于针对 50 条所述的 ±0.12。
+- 两个 gold 目录并存。`eval/gold/v1` 是生成器写入的纯合成集合；`eval/gold/v2` 是评测
+  工具读取的集合。删除 `v1` 会破坏生成器自身的输出检查，因此它作为冻结产物保留。
+- 十五篇 PDF 仍然不贡献任何分数。该缺口在 G4 关闭，而不是在此处。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**Add the annotations to gold `v1` in place.** Forbidden by §1.4, and it would
-silently change a set that any early experiment already refers to.
+**原地把标注加入 gold `v1`。** 被 §1.4 禁止，而且会悄悄改变任何早期实验已经引用的集合。
 
-**Wait for the parser and annotate all twenty at once.** Cleaner, but it defers
-every public-slice measurement into G4 and leaves the citation metrics with no
-real Chinese text for another milestone.
+**等待解析器并为全部二十篇一次性标注。** 更干净，但会把公开切片的全部测量推迟到 G4，
+使引用指标再经过一个里程碑都没有真实中文文本。
 
-**Re-anchor existing synthetic queries onto public documents.** It would keep
-the count at 50 while destroying the synthetic slice's guarantees: Q3 depends on
-identifiers that exist in exactly one generated document, and Q4 on verbatim
-control of paraphrase overlap.
+**把现有合成查询重新锚定到公开文档。** 会把总数保持在 50 条，却会破坏合成切片的保证：
+Q3 依赖只在唯一一篇生成文档中存在的标识符，Q4 依赖对改写重叠的逐字控制。

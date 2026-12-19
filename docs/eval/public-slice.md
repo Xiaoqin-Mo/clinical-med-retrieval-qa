@@ -1,89 +1,77 @@
-# The Public Slice
+# 公开切片
 
-Twenty real documents that are redistributable: ten English government and
-standards publications, five of them PDFs with figures and tables, and five
-Chinese chapters of a technical book. They give the corpus real prose, real
-layout, and real Chinese text, which the seeded synthetic slice cannot.
+二十篇可再分发的真实文档：十篇英文政府与标准出版物，其中五篇是带图表和表格的 PDF，
+以及五篇中文技术书籍章节。它们为语料提供真实散文、真实版面和真实中文文本，而带种子的
+合成切片做不到这一点。
 
-The authoritative list is [`eval/corpus/v1/public/SOURCES.json`](../../eval/corpus/v1/public/SOURCES.json).
-Every entry records the title, source URL, licence, language, format, and the
-SHA-256 of the exact bytes committed.
+权威列表是 [`eval/corpus/v1/public/SOURCES.json`](../../eval/corpus/v1/public/SOURCES.json)。
+每个条目记录标题、来源 URL、许可证、语言、格式，以及已提交精确字节的 SHA-256。
 
-## Composition
+## 组成
 
-| Source | Documents | Format | Language | Licence |
+| 来源 | 文档数 | 格式 | 语言 | 许可证 |
 |---|---|---|---|---|
-| IETF RFC 9110, HTTP Semantics | 1 | PDF | en | IETF Trust Legal Provisions (BCP 78) |
-| NIST IR 7298r3 and SP 800-61r3 / 800-207 / 800-63B-4 | 4 | PDF | en | Public domain in the United States (17 U.S.C. §105) |
-| CDC *Morbidity and Mortality Weekly Report*, vols. 73–74 | 10 | PDF | en | Public domain in the United States (17 U.S.C. §105) |
-| *The Rust Programming Language*, Chinese translation (rust-lang-cn/book-cn) | 5 | Markdown | zh | Apache License 2.0 |
+| IETF RFC 9110，HTTP Semantics | 1 | PDF | en | IETF Trust Legal Provisions (BCP 78) |
+| NIST IR 7298r3 与 SP 800-61r3 / 800-207 / 800-63B-4 | 4 | PDF | en | 美国公有领域（17 U.S.C. §105） |
+| CDC *Morbidity and Mortality Weekly Report*，第 73–74 卷 | 10 | PDF | en | 美国公有领域（17 U.S.C. §105） |
+| *The Rust Programming Language* 中文译本（rust-lang-cn/book-cn） | 5 | Markdown | zh | Apache License 2.0 |
 
-Totals: 15 PDF, 5 Markdown; 15 English, 5 Chinese. Together with the synthetic
-slice the corpus is now 50 documents, 25 Markdown, 10 TXT, and 15 PDF. The
-private slice supplies the remaining 10 documents and must be all PDF to reach
-the 25-PDF target.
+合计：15 篇 PDF、5 篇 Markdown；15 篇英文、5 篇中文。与合成切片一起，语料现在有 50 篇
+文档：25 篇 Markdown、10 篇 TXT、15 篇 PDF。私有切片补齐剩余 10 篇文档，且必须全部为
+PDF 才能达到 25 篇 PDF 的目标。
 
-## Why these sources
+## 为什么选这些来源
 
-- **Redistributable.** Each licence allows unmodified republication, or
-  republication with attribution. Nothing here is a third-party copyrighted
-  business document.
-- **Text-extractable.** Every PDF was checked with `pdftotext`; none is a scan.
-  The smallest has 2,511 words and the largest 59,338, over 4–129 pages.
-- **Stable URLs.** The source URL in `SOURCES.json` resolves to the same
-  document without a session or a redirect chain that changes content.
-- **Different shapes.** RFC 9110 is 114 pages of dense prose; the NIST
-  publications have figures and numbered sections; the MMWR issues have tables
-  and boxed callouts; the Chinese chapters are Markdown with code blocks.
+- **可再分发。** 每个许可证都允许未经修改的再发布，或带署名的再发布。这里没有受第三方
+  著作权保护的商业文档。
+- **可提取文本。** 每个 PDF 都用 `pdftotext` 检查过；没有扫描件。最小的有 2,511 个词，
+  最大的有 59,338 个词，页数在 4–129 之间。
+- **URL 稳定。** `SOURCES.json` 中的来源 URL 无需会话即可解析到同一文档，也没有会改变
+  内容的重定向链。
+- **形态各异。** RFC 9110 是 114 页密集散文；NIST 出版物有图和编号章节；MMWR 各期有
+  表格与带框提示；中文章节是带代码块的 Markdown。
 
-## What was modified
+## 做了哪些修改
 
-The five Chinese Markdown files each began with a `##` section heading because
-the book carries its chapter title in a separate table of contents. The first
-heading was promoted to `#` so each file is a well-formed document. Nothing else
-was changed in any public file; the PDFs are byte-identical to the download.
+五篇中文 Markdown 文件原本都以 `##` 章节标题开头，因为该书把章标题放在单独的目录中。
+已将首个标题提升为 `#`，使每个文件都是格式良好的文档。公开文件中没有做其他修改；PDF
+与下载内容逐字节相同。
 
-That modification is recorded in each source entry's `licence` field. Under
-Apache-2.0 the change is permitted; the attribution stays with the source URL.
+该修改记录在每个来源条目的 `licence` 字段中。在 Apache-2.0 下这是允许的；署名保留在
+来源 URL 处。
 
-## Keeping it honest
+## 保持诚实
 
-`SOURCES.json` is a lockfile as well as a record:
+`SOURCES.json` 既是记录也是锁文件：
 
 ```powershell
 uv run python -m indexa_eval public --check
 ```
 
-fails if a committed file no longer hashes to the value in `SOURCES.json` or the
-manifest. `python -m indexa_eval validate` also checks every committed file's
-digest against the manifest, so a hand-edited document cannot pass silently.
+如果某个已提交文件的哈希不再与 `SOURCES.json` 或清单中的值一致，命令失败。
+`python -m indexa_eval validate` 还会按清单检查每个已提交文件的摘要，因此手工编辑的
+文档无法悄悄通过。
 
-When a document is replaced or a source is added, edit `SOURCES.json`, run
-`python -m indexa_eval public`, and commit the file and the manifest together.
-A changed public document is a corpus change; if the corpus is already frozen as
-`v1`, that means `v2`.
+当文档被替换或新增来源时，编辑 `SOURCES.json`，运行 `python -m indexa_eval public`，
+并把文件和清单一起提交。公开文档变化就是语料变化；如果语料已冻结为 `v1`，那就意味着
+`v2`。
 
-## Gold spans
+## 金标准 span
 
-The five Markdown chapters carry gold spans: 25 claims and 10 queries (gold
-`v2`, [ADR-016](../adr/0016-gold-versioning-public-annotations.md)). Every query
-names a span in one of these chapters, and each of the five aggregation queries
-needs two chapters at once, so the public slice now contributes to recall and
-citation accuracy for Chinese prose.
+五篇 Markdown 章节携带金标准 span：25 条 claim 与 10 条查询（gold `v2`，
+[ADR-016](../adr/0016-gold-versioning-public-annotations.md)）。每条查询都指名这些章节中
+的一个 span，五条聚合查询各自需要两篇章节，因此公开切片现在对中文散文的召回与引用准确率
+有贡献。
 
-The fifteen PDFs do not. A gold span is a character range into a document's
-extraction text with the hash of that substring, and no extraction text is
-committed for a PDF until the parsing stack from [ADR-009](../adr/0009-parsing-stack.md)
-runs at G4. Their annotations land as gold `v3`; until then they act as corpus
-content and retrieval distractors only.
+十五篇 PDF 则没有。金标准 span 是指向文档提取文本的字符范围及其子串哈希，而在
+[ADR-009](../adr/0009-parsing-stack.md) 的解析技术栈于 G4 运行之前，PDF 没有已提交的
+提取文本。它们的标注将落在 gold `v3`；在那之前它们只作为语料内容和检索干扰项存在。
 
-## Language mix
+## 语言配比
 
-The corpus after this slice is 17 Chinese, 30 English, and 3 mixed documents of
-50: 34% / 60% / 6%. ADR-011 §1.1 targets 40% / 50% / 10%.
+加入本切片后，语料为 50 篇文档中 17 篇中文、30 篇英文、3 篇混合：34% / 60% / 6%。
+ADR-011 §1.1 的目标是 40% / 50% / 10%。
 
-The remaining gap is closable entirely in the private slice. Ten private
-documents distributed as **7 Chinese, 3 mixed, 0 English** give exactly 24 / 30 /
-6 of 60, which is the target. The private-slice procedure records that
-recommendation; the owner may choose otherwise, in which case the deviation and
-its reason belong in the baseline report.
+剩余差距可以完全在私有切片中补齐。十篇私有文档按**7 篇中文、3 篇混合、0 篇英文**分布，
+恰好得到 60 篇中的 24 / 30 / 6，即目标。私有切片流程记录了这一建议；负责人可以选择
+其他分布，此时偏差及其原因应写入基线报告。

@@ -1,119 +1,129 @@
-# ADR-005: Linked Storage History Policy
+# ADR-005: 链接存储历史策略
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#2](https://github.com/BerryUIKI/Indexa/issues/2)
-- **Related:** ADR-004 (identity chain), ADR-006 (citation anchors), ADR-013 (retention)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#2](https://github.com/BerryUIKI/Indexa/issues/2)
+- **相关：** ADR-004（标识链）、ADR-006（引用锚点）、ADR-013（保留策略）
 
-## Context
+## 背景
 
-The handoff requires both:
+交接文档同时要求：
 
-- Linked Storage references files in place **without copying** them (§4.2).
-- Historical document versions must remain **accessible**, and historical citations must continue to resolve (§5.2).
+- 链接存储就地引用文件，**不复制**它们（§4.2）。
+- 历史文档版本必须保持**可访问**，历史引用必须继续可解析（§5.2）。
 
-These requirements conflict when a linked file changes or disappears. If Indexa never copies bytes, the old bytes may no longer exist. The product must decide what "history" means for Linked Sources.
+当链接文件发生变化或消失时，这两项要求会产生冲突。如果
+临床医学知识智能检索与辅助问答系统从不复制字节，旧字节可能已不存在。产品必须决定
+对链接存储的 Source 而言“历史”意味着什么。
 
-Three options were considered:
+考虑过三种方案：
 
-- **A.** Persist the extracted text of every `ContentVersion` (small; supports text citations; old bytes may be unavailable).
-- **B.** Persist a compressed byte snapshot of every version (large; supports re-parsing old versions).
-- **C.** Keep no history (violates the confirmed requirement; rejected).
+- **A.** 持久化每个 `ContentVersion` 的提取文本（占用小；支持文本引用；旧字节可能
+  不可用）。
+- **B.** 持久化每个版本的压缩字节快照（占用大；支持重新解析旧版本）。
+- **C.** 不保留历史（违反已确认的要求；否决）。
 
-## Decision
+## 决策
 
-Adopt **A as the default, with B available as an opt-in per Source**.
+采用**默认 A，并可按 Source 选择启用 B**。
 
-### What is always preserved
+### 始终保留的内容
 
-For every `ContentVersion` of a Linked Source, Indexa preserves:
+对于链接存储 Source 的每个 `ContentVersion`，临床医学知识智能检索与辅助问答系统保留：
 
-- the immutable `Extraction` text and `text_hash`
-- the page map and table data produced by the parser
-- parser name, parser version, and configuration hash
-- source metadata: path history, size, timestamps, and content hash
+- 不可变的 `Extraction` 文本与 `text_hash`
+- 解析器产生的页码映射与表格数据
+- 解析器名称、解析器版本与配置哈希
+- 来源元数据：路径历史、大小、时间戳与内容哈希
 
-This is the minimum needed for citations to resolve to the exact text an answer referred to, even after the source changes or disappears.
+这是让引用即使在来源变化或消失后仍能解析到回答所引用的确切文本所需的最低限度。
 
-### What is optional
+### 可选内容
 
-- `Source.keep_snapshot = false` by default for Linked Sources. When `false`, Indexa does not store the original bytes.
-- When `true`, Indexa stores a compressed byte snapshot for each new `ContentVersion` and records it as `origin = snapshot`.
-- Managed Sources always store original bytes; the snapshot setting does not apply.
-- A KB-level `snapshot_mode` may be `off`, `on`, or `auto_small`. The MVP default is `off`; `auto_small` is deferred.
+- 链接存储 Source 默认 `Source.keep_snapshot = false`。为 `false` 时，
+  临床医学知识智能检索与辅助问答系统不存储原始字节。
+- 为 `true` 时，临床医学知识智能检索与辅助问答系统为每个新 `ContentVersion` 存储
+  压缩字节快照，并记录为 `origin = snapshot`。
+- 受管 Source 始终存储原始字节；快照设置不适用。
+- 知识库级 `snapshot_mode` 可以是 `off`、`on` 或 `auto_small`。MVP 默认为 `off`；
+  `auto_small` 延后。
 
-### Behaviour on change and deletion
+### 变化与删除时的行为
 
-| Event | Behaviour |
+| 事件 | 行为 |
 |---|---|
-| Linked file content changes | Create a new `ContentVersion` and `Extraction`; retain the previous ones. Previous bytes exist only if snapshotted. |
-| Linked file is renamed or moved | Update `SourceLocation`; no new `ContentVersion` (ADR-004). |
-| Linked file is deleted | Set the Source state to `missing`; retain all versions and Extractions. Citations resolve to stored text. The UI labels the original file as unavailable. |
-| Drive is offline | Set the Source state to `offline`; retain everything. |
-| User re-parses an old version | Possible only if its bytes were snapshotted; otherwise only the stored `Extraction` is available. |
+| 链接文件内容变化 | 创建新的 `ContentVersion` 与 `Extraction`；保留之前的。之前的字节仅在已做快照时存在。 |
+| 链接文件被重命名或移动 | 更新 `SourceLocation`；不创建新的 `ContentVersion`（ADR-004）。 |
+| 链接文件被删除 | 将 Source 状态设为 `missing`；保留所有版本与 Extraction。引用解析到已存储的文本。UI 将原始文件标记为不可用。 |
+| 驱动器离线 | 将 Source 状态设为 `offline`；保留全部内容。 |
+| 用户重新解析旧版本 | 仅当其字节已被快照时才可能；否则只有已存储的 `Extraction` 可用。 |
 
-### Retention and purge
+### 保留与清除
 
-- Versions and Extractions are retained by default.
-- A `ContentVersion` or `Extraction` referenced by `Evidence` cannot be deleted (`ON DELETE RESTRICT`).
-- Purging requires an impact analysis that lists affected artifacts and claims, followed by explicit user confirmation.
-- Deleting a Source from the library removes Indexa's metadata and managed copies according to the user's choice; it never deletes the original file.
-- Managed blobs and optional snapshots are included in per-KB storage statistics so the user can see the cost.
+- 默认保留版本与 Extraction。
+- 被 `Evidence` 引用的 `ContentVersion` 或 `Extraction` 不可删除（`ON DELETE RESTRICT`）。
+- 清除需要先进行影响分析，列出受影响的产物与 claim，随后由用户显式确认。
+- 从库中删除 Source 会按用户选择移除临床医学知识智能检索与辅助问答系统的元数据与受管
+  副本；它绝不删除原始文件。
+- 受管 blob 与可选快照计入单知识库存储统计，让用户看到成本。
 
-### Product copy
+### 产品文案
 
-The UI must state, in plain language, that in Linked mode:
+UI 必须用平实的语言说明，在链接模式下：
 
-- citations remain readable after the original file changes or is deleted, because Indexa keeps the extracted text;
-- the original bytes are unavailable unless the user enabled snapshots;
-- re-parsing an old version is only possible when a snapshot exists.
+- 原始文件变化或被删除后，引用仍然可读，因为临床医学知识智能检索与辅助问答系统保留
+  了提取文本；
+- 除非用户启用快照，否则原始字节不可用；
+- 仅当存在快照时才可能重新解析旧版本。
 
-## Rationale
+## 理由
 
-- Citations are text-based. Preserving the `Extraction` satisfies the traceability promise at a fraction of the storage cost.
-- Byte snapshots are expensive and often unnecessary; making them opt-in keeps the default lean.
-- Managed Storage already preserves bytes, so the policy only changes Linked behaviour.
-- The rule is explicit and testable: no silent substitution of old evidence with new content.
+- 引用基于文本。保留 `Extraction` 就能以一小部分存储成本满足可追溯性承诺。
+- 字节快照成本高且通常不必要；设为可选让默认保持轻量。
+- 受管存储本来就保留字节，因此该策略只改变链接存储行为。
+- 规则显式且可测试：不存在用新内容悄悄替换旧证据的情况。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**B. Always snapshot every version.** Highest fidelity: any old version can be re-parsed. Rejected as the default because storage grows with every version of every linked file, which is unacceptable for large libraries and Obsidian-like folders.
+**B. 始终为每个版本做快照。** 保真度最高：任何旧版本都可以重新解析。作为默认被否决，
+因为存储会随每个链接文件的每个版本增长，对大文库和类似 Obsidian 的文件夹不可接受。
 
-**C. Keep no history.** Rejected. It contradicts the confirmed requirement that historical citations resolve.
+**C. 不保留历史。** 否决。它违背了历史引用必须可解析这一已确认要求。
 
-**Auto-snapshot every file below a size threshold.** Attractive but deferred until storage measurements are available. It can be introduced as `snapshot_mode = auto_small` without changing the data model.
+**对低于某个大小阈值的所有文件自动快照。** 有吸引力，但延后到有存储测量数据后再定。
+它可以在不改变数据模型的情况下作为 `snapshot_mode = auto_small` 引入。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Historical citations survive source changes and deletion in Linked mode.
-- Default storage growth is limited to extracted text (typically 5–20% of source size).
-- Users can opt into byte-level history for important sources.
-- Managed and Linked modes share one versioning model.
+- 在链接模式下，历史引用在来源变化与删除后仍然有效。
+- 默认存储增长仅限于提取文本（通常为源文件大小的 5–20%）。
+- 用户可以为重要来源选择启用字节级历史。
+- 受管与链接模式共享同一版本化模型。
 
-### Negative
+### 负面
 
-- Old versions cannot be re-parsed unless snapshotted; this must be communicated clearly.
-- Extraction text still consumes storage and must be included in purge workflows.
-- Users may expect "history" to include original files; the UI must set expectations.
+- 除非已做快照，否则无法重新解析旧版本；这一点必须明确传达。
+- 提取文本仍占用存储，必须纳入清除流程。
+- 用户可能期望“历史”包含原始文件；UI 需要管理这种预期。
 
-## Verification
+## 验证
 
-1. Modify a linked file; the old citation still resolves to the old extracted text.
-2. Delete a linked file; the old citation resolves and is labelled "original file unavailable".
-3. Enable `keep_snapshot`; verify the old bytes can be re-parsed and compared.
-4. Attempt to purge a referenced version; the operation is blocked without confirmation.
-5. Export a KB; extracted text is included, and snapshots are included only when present.
-6. Re-parse a non-snapshotted old version; the operation is refused with a clear message.
+1. 修改链接文件；旧引用仍解析到旧的提取文本。
+2. 删除链接文件；旧引用可解析并标记为“原始文件不可用”。
+3. 启用 `keep_snapshot`；验证旧字节可以重新解析并比较。
+4. 尝试清除被引用的版本；未经确认该操作被阻止。
+5. 导出知识库；包含提取文本，且仅当存在快照时才包含快照。
+6. 重新解析未做快照的旧版本；操作被拒绝并给出清晰提示。
 
-## Open questions
+## 未决问题
 
-1. Should `auto_small` snapshot files below a threshold (for example 1 MB) by default? The threshold needs measurement.
-2. Should extracted text and snapshots be encrypted at rest per KB? This affects ADR-002's revisit condition.
-3. What is the default retention: forever, or the last N versions plus any version referenced by an artifact?
-4. How should the UI display "text-only history" versus "full snapshot history" without confusing users?
+1. 是否应默认对低于阈值（例如 1 MB）的文件启用 `auto_small` 快照？阈值需要测量。
+2. 提取文本与快照是否应按知识库进行静态加密？这会影响 ADR-002 的重新审视条件。
+3. 默认保留策略是什么：永久保留，还是保留最近 N 个版本以及任何被产物引用的版本？
+4. UI 应如何呈现“仅文本历史”与“完整快照历史”，才不会让用户困惑？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #2. This decision is binding; changing it requires a superseding ADR.
+由产品负责人在议题 #2 中于 2026-12-01 接受。本决策具有约束力；修改它需要新的取代 ADR。

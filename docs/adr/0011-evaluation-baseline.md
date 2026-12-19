@@ -1,179 +1,211 @@
-# ADR-011: Retrieval and Citation Evaluation Baseline
+# ADR-011: 检索与引用评测基线
 
-- **Status:** Accepted (approved 2026-12-02)
-- **Date:** 2026-12-02
-- **Issue:** [#7](https://github.com/BerryUIKI/Indexa/issues/7)
-- **Related:** ADR-006 (citation anchors), ADR-007 (Claim–Evidence), ADR-008 (index consistency), ADR-009 (parsing stack), ADR-012 (tenancy)
+- **状态：** 已接受（2026-12-02 批准）
+- **日期：** 2026-12-02
+- **议题：** [#7](https://github.com/BerryUIKI/Indexa/issues/7)
+- **相关：** ADR-006（引用锚点）、ADR-007（Claim–Evidence）、ADR-008（索引一致性）、
+  ADR-009（解析技术栈）、ADR-012（多租户）
 
-## Context
+## 背景
 
-Engineering Process §1 states that retrieval and citation quality must have numbers, and §5 lists quality budgets. The architecture review §4.10 lists metric *names* but no definitions, and no gold data exists. That combination is dangerous in two ways:
+工程流程 §1 要求检索与引用质量必须有数字，§5 列出了质量预算。架构评审 §4.10 列出了
+指标*名称*但没有定义，也不存在金标准数据。这种组合在两方面很危险：
 
-1. **Undefined metrics drift.** "Citation accuracy" can mean three different things. If the definition is chosen after the first implementation, it will be chosen to fit whatever the implementation happens to produce.
-2. **A gold set built after tuning is not evidence.** If queries are written by someone who has seen the system's output, Recall@10 measures the query author, not retrieval.
+1. **未定义的指标会漂移。**“引用准确率”可以指三种不同含义。如果定义在首次实现之后
+   才确定，它会被塑造成适应实现碰巧产生的行为。
+2. **调优之后才建立的金标准集不是证据。**如果查询由看过系统输出的人编写，
+   Recall@10 衡量的是查询作者，而不是检索。
 
-The issue asks for three decisions: the corpus scope and metric definitions, the annotation owner and cadence, and the MVP-0 target. This ADR fixes all three, plus the mechanics that make the numbers comparable across runs: splits, judges, determinism, storage, and CI.
+议题要求做出三项决策：语料范围与指标定义、标注负责人与节奏、MVP-0 目标。本 ADR 确定
+这三项，并规定让数字在多次运行之间可比较的机制：切分、裁判、确定性、存储与 CI。
 
-MVP-0 parses text PDF, Markdown, and TXT only (ADR-009) and answers single-turn questions with span citations. The evaluation corpus therefore starts with those formats; Office documents enter at MVP-1, when the parser does.
+MVP-0 只解析文本 PDF、Markdown 与 TXT（ADR-009），并对单轮问题给出带 span 引用的
+回答。因此评测语料从这些格式开始；Office 文档在 MVP-1 随解析器一起进入。
 
-## Decision
+## 决策
 
-### 1. Corpus
+### 1. 语料
 
-#### 1.1 Size and composition
+#### 1.1 规模与组成
 
-The MVP-0 gold set is **60 documents**, inside the 50–100 band from the review.
+MVP-0 金标准集为 **60 篇文档**，落在评审给出的 50–100 区间内。
 
-| Slice | Count | Purpose | Committed |
+| 切片 | 数量 | 用途 | 是否提交 |
 |---|---|---|---|
-| Synthetic | 30 | Exact ground truth for spans, tables, and injected contradictions | Yes, generated |
-| Public real | 20 | Real-world layout and language, redistributable | Yes, with manifest |
-| Private real | 10 | Guards against overfitting to synthetic and public text | No, manifest hash only |
+| 合成 | 30 | span、表格与注入矛盾的精确真值 | 是，生成的 |
+| 公开真实 | 20 | 真实版面与语言，可再分发 | 是，附带清单 |
+| 私有真实 | 10 | 防止对合成与公开文本过拟合 | 否，仅提交清单哈希 |
 
-Format split: 25 PDF, 25 Markdown, 10 TXT. Language split: 40% Chinese, 50% English, 10% mixed. The product is bilingual and BGE-M3 is multilingual; an English-only corpus would not predict the Chinese experience.
+格式分布：25 篇 PDF、25 篇 Markdown、10 篇 TXT。语言分布：40% 中文、50% 英文、10%
+混合。产品是双语的，BGE-M3 是多语言的；纯英文语料无法预测中文体验。
 
-The synthetic slice is produced by a committed, seeded generator that emits documents *and* their ground-truth spans, so citation correctness can be checked mechanically on that slice. It extends the generator written for spike S1.
+合成切片由一个已提交、带种子的生成器产生，它同时输出文档*和*其真值 span，因此在该
+切片上可以机械地检查引用正确性。它扩展了 spike S1 所写的生成器。
 
-The public slice uses only redistributable material: IETF RFCs (unmodified reproduction permitted), government publications under an open licence, and public-domain prose. Each file records its source URL, licence, and SHA-256 in `eval/corpus/v1/MANIFEST.json`. No third-party copyrighted business document is committed.
+公开切片只使用可再分发材料：IETF RFC（允许未经修改的复制）、开放许可下的政府出版物
+以及公有领域散文。每个文件都在 `eval/corpus/v1/MANIFEST.json` 中记录来源 URL、许可证与
+SHA-256。不提交任何受第三方著作权保护的商业文档。
 
-The private slice is ten real documents chosen by the product owner. Their **content is never committed**; only a salted hash per file goes into the manifest, and reports show aggregates only. This is the only slice that behaves like a user's drive, and it is the one most likely to expose a corpus-specific illusion.
+私有切片是由产品负责人选定的十篇真实文档。其**内容绝不提交**；只有每个文件的加盐哈希
+进入清单，报告只展示聚合结果。这是唯一像用户硬盘的切片，也最有可能暴露语料特有的
+幻觉。
 
-#### 1.2 Annotated claims
+#### 1.2 标注的 claim
 
-**150 source claims** are annotated across the corpus (target band 100–200). Each annotation records the claim text, the `document_id`, the extraction character span, and a normalized restatement.
+语料库共标注 **150 条来源 claim**（目标区间 100–200）。每条标注记录 claim 文本、
+`document_id`、提取字符 span 与规范化改写。
 
-These annotations serve two metrics at different stages:
+这些标注在不同阶段服务于两个指标：
 
-- **MVP-0:** they are the relevance ground truth for retrieval. A gold evidence span *is* an annotated claim span.
-- **MVP-1:** the same annotations become the gold set for source-claim extraction precision and recall.
+- **MVP-0：**它们是检索的相关性真值。一个金标准证据 span *就是*一条已标注的 claim span。
+- **MVP-1：**同一批标注成为来源 claim 抽取精确率与召回率的金标准集。
 
-This reuse is deliberate. Building separate retrieval relevance labels and claim labels would double the annotation cost and let the two gold sets disagree about what a "relevant passage" is.
+这种复用是刻意的。分别构建检索相关性标签与 claim 标签会使标注成本翻倍，并让两套金标准
+对“什么算相关段落”产生分歧。
 
-#### 1.3 Queries
+#### 1.3 查询
 
-**50 queries** in five strata:
+五个分层共 **50 条查询**：
 
-| Stratum | Count | What it tests |
+| 分层 | 数量 | 测试内容 |
 |---|---|---|
-| Q1 Single-document factual lookup | 15 | Basic dense retrieval |
-| Q2 Multi-document aggregation | 10 | Recall across several documents in one query |
-| Q3 Exact identifier / rare token | 10 | Sparse leg of hybrid retrieval; dense-only systems fail here |
-| Q4 Semantic paraphrase, no lexical overlap | 10 | Dense leg; BM25-only systems fail here |
-| Q5 Unanswerable from the corpus | 5 | Abstention, not recall |
+| Q1 单文档事实查询 | 15 | 基础稠密检索 |
+| Q2 多文档聚合 | 10 | 单条查询跨多篇文档的召回 |
+| Q3 精确标识符 / 罕见 token | 10 | 混合检索的稀疏腿；纯稠密系统在此失败 |
+| Q4 语义改写、无词汇重叠 | 10 | 稠密腿；纯 BM25 系统在此失败 |
+| Q5 语料无法回答 | 5 | 弃答，而非召回 |
 
-Every answerable query carries a graded judgement per gold span: **2** = directly answers, **1** = necessary context, **0** = irrelevant. Q5 queries carry an explicit `unanswerable: true` and no gold spans.
+每条可回答查询对每个金标准 span 都带有分级判断：**2** = 直接回答，**1** = 必要上下文，
+**0** = 不相关。Q5 查询带有显式 `unanswerable: true`，且没有金标准 span。
 
-Q3 and Q4 exist as separate strata on purpose: dense+sparse hybrid retrieval with reciprocal rank fusion is only justified if the two legs fail on different queries. One combined "retrieval" number would hide that.
+Q3 与 Q4 特意作为独立分层存在：带倒数排名融合的稠密+稀疏混合检索，只有在两条腿在不
+同查询上失败时才有理由采用。合并成一个“检索”数字会掩盖这一点。
 
-#### 1.4 Versioning
+#### 1.4 版本管理
 
-The corpus is frozen as `v1`. Changing any document, query, or annotation creates `v2` and invalidates every earlier baseline. A corpus is never edited in place; the manifest hash is the identity. Baselines name the corpus version they were measured on.
+语料冻结为 `v1`。改动任何文档、查询或标注都会创建 `v2`，并使此前所有基线失效。语料
+从不就地编辑；清单哈希就是其标识。基线需注明其测量所用的语料版本。
 
-### 2. Metric definitions
+### 2. 指标定义
 
-IDs are stable so reports, CI, and issues can reference a single metric unambiguously.
+ID 保持稳定，使报告、CI 与议题都能无歧义地引用同一个指标。
 
-#### 2.1 Retrieval
+#### 2.1 检索
 
-| ID | Metric | Definition |
+| ID | 指标 | 定义 |
 |---|---|---|
-| RET-1 | Recall@10 | For each answerable query, the fraction of gold spans (relevance ≥1) covered by the top-10 retrieved chunks. A gold span counts as covered when a retrieved chunk overlaps at least 50% of its character length. Chunks are mapped to spans through the span they carry. Averaged over answerable queries. |
-| RET-2 | nDCG@10 | Graded relevance 2/1/0, gain `2^rel − 1`, standard `log2(rank+1)` discount, normalised by the ideal ordering. Secondary to RET-1. |
-| RET-3 | MRR@10 | Reciprocal rank of the first relevance-≥2 chunk. Secondary. |
+| RET-1 | Recall@10 | 对每条可回答查询，前 10 个检索到的 chunk 覆盖的金标准 span（相关性 ≥1）比例。当检索到的 chunk 与其字符长度重叠至少 50% 时，视为覆盖该金标准 span。chunk 通过其所携带的 span 映射到 span。对可回答查询取平均。 |
+| RET-2 | nDCG@10 | 分级相关性 2/1/0，增益 `2^rel − 1`，标准 `log2(rank+1)` 折扣，按理想排序归一化。次于 RET-1。 |
+| RET-3 | MRR@10 | 首个相关性 ≥2 的 chunk 的倒数排名。次要指标。 |
 
-The 50% overlap threshold is a pinned parameter of the harness, recorded in every result file. It is not allowed to change between runs of the same corpus version.
+50% 重叠阈值是评测工具固定参数，记录在每个结果文件中；在同一语料版本的多次运行
+之间不得更改。
 
-#### 2.2 Citation
+#### 2.2 引用
 
-| ID | Metric | Definition |
+| ID | 指标 | 定义 |
 |---|---|---|
-| CIT-1 | Citation resolvability | Fraction of citations in an answer whose `(extraction_id, char_start, char_end, quote_hash)` resolves and whose `quote_hash` matches the substring at that span in the stored extraction. Deterministic; no human judgement. |
-| CIT-2 | Citation accuracy | Precision over citation instances: of the citations given, the fraction whose span supports the sentence it is attached to. Human-judged. Reported **micro** (over citations, primary) and **macro** (mean of per-answer ratios). |
-| CIT-3 | Citation completeness | Of the answer's factual sentences, the fraction that carry a citation or an explicit model-inference marker. A sentence with no marker and no citation counts as incomplete. Human-judged. |
-| CIT-4 | Faithfulness | Of the answer's factual sentences, the fraction supported by the evidence they cite. Unlike CIT-2, an uncited sentence counts against this metric. This is the headline "can I trust this answer" number. |
-| CIT-5 | Abstention accuracy | Fraction of Q5 queries where the answer abstains. |
-| CIT-5b | False abstention rate | Fraction of answerable queries where the answer abstains despite gold evidence existing. CIT-5 without CIT-5b rewards a system that refuses everything. |
+| CIT-1 | 引用可解析性 | 回答中引用满足 `(extraction_id, char_start, char_end, quote_hash)` 可解析，且 `quote_hash` 与已存储 extraction 中该 span 的子串匹配的比例。确定性；无需人工判断。 |
+| CIT-2 | 引用准确率 | 引用实例上的精确率：在所有给出的引用中，其 span 支持所附句子的比例。人工判断。报告**微平均**（按引用计，主指标）与**宏平均**（各回答比例的平均）。 |
+| CIT-3 | 引用完整性 | 回答的事实性句子中，携带引用或显式模型推理标记的比例。既无标记也无引用的句子计入不完整。人工判断。 |
+| CIT-4 | 忠实度 | 回答的事实性句子中，被其引用证据支持的比例。与 CIT-2 不同，未引用的句子计入本指标扣分。这是头条“我能否信任这个回答”的数字。 |
+| CIT-5 | 弃答准确率 | Q5 查询中回答选择弃答的比例。 |
+| CIT-5b | 误弃答率 | 可回答查询中，尽管存在金标准证据回答仍弃答的比例。没有 CIT-5b 的 CIT-5 会奖励拒绝一切的
+系统。 |
 
-CIT-2, CIT-3, and CIT-4 measure three different failures and are all reported: a citation can be wrong (CIT-2), missing (CIT-3), or the sentence can be unsupported even when cited (CIT-4).
+CIT-2、CIT-3 与 CIT-4 衡量三种不同的失败，全部报告：引用可能错误（CIT-2）、缺失
+（CIT-3），或即使有引用句子仍无支持（CIT-4）。
 
-The annotation guide defines "factual sentence" and "acceptable abstention" precisely, in both languages. Sentence segmentation for Chinese uses `。！？` plus newline; the segmenter version is recorded with results, because a change in segmentation moves CIT-3 and CIT-4 by several points.
+标注指南以两种语言精确定义“事实性句子”与“可接受的弃答”。中文句子切分使用 `。！？`
+加换行；切分器版本随结果一起记录，因为切分变化会使 CIT-3 与 CIT-4 移动几个百分点。
 
-#### 2.3 Claim and contradiction (defined now, gated later)
+#### 2.3 claim 与矛盾（现在定义，以后启用门禁）
 
-| ID | Metric | Definition | Stage |
+| ID | 指标 | 定义 | 阶段 |
 |---|---|---|---|
-| CLM-1 | Claim extraction precision | Matched extracted source claims / all extracted. A candidate match requires normalized token-set F1 ≥ 0.8 against a gold claim; the annotator confirms ambiguous candidates. | MVP-1 |
-| CLM-2 | Claim extraction recall | Matched / gold claims. | MVP-1 |
-| CON-1 | Contradiction precision | True contradictions among all detected pairs. | MVP-2 |
-| CON-2 | Contradiction recall | Detected / gold contradictions. | MVP-2 |
+| CLM-1 | Claim 抽取精确率 | 匹配上的抽取来源 claim 数 / 全部抽取数。候选匹配要求与金标准 claim 的归一化 token 集合 F1 ≥ 0.8；标注者确认歧义候选。 | MVP-1 |
+| CLM-2 | Claim 抽取召回率 | 匹配数 / 金标准 claim 数。 | MVP-1 |
+| CON-1 | 矛盾精确率 | 所有检测到的 claim 对中真实矛盾的比例。 | MVP-2 |
+| CON-2 | 矛盾召回率 | 检测到的矛盾数 / 金标准矛盾数。 | MVP-2 |
 
-Defining these now is deliberate: the schema in ADR-007 already commits to claim and relation types, so the metric definitions must be fixed before the first implementation of them can shape the definitions.
+现在定义它们是刻意的：ADR-007 的 schema 已经承诺了 claim 与关系类型，因此必须先固定
+指标定义，才能避免首次实现反过来塑造定义。
 
-#### 2.4 Latency and resources
+#### 2.4 延迟与资源
 
-| ID | Metric | Definition |
+| ID | 指标 | 定义 |
 |---|---|---|
-| LAT-1 | Retrieval P50/P95 | Query embedding + vector search + fusion, per query |
-| LAT-2 | Answer P50/P95 | First token and full answer, per query, with the default local model |
-| LAT-3 | First-import throughput | Documents per minute and ms per page, on the 60-document corpus |
-| RES-1 | Peak RSS | Peak working set of the core process during a full suite run |
-| RES-2 | Index size | SQLite + blob + Qdrant storage bytes for the corpus |
+| LAT-1 | 检索 P50/P95 | 每条查询的查询嵌入 + 向量搜索 + 融合耗时 |
+| LAT-2 | 回答 P50/P95 | 每条查询使用默认本地模型的首 token 与完整回答耗时 |
+| LAT-3 | 首次导入吞吐 | 在 60 篇文档语料上的每分钟文档数与每页毫秒数 |
+| RES-1 | 峰值 RSS | 完整套件运行期间核心进程的峰值工作集 |
+| RES-2 | 索引大小 | 该语料的 SQLite + blob + Qdrant 存储字节数 |
 
-Latency is only comparable on the same machine. Every report records a hardware fingerprint: CPU model, core count, RAM, disk type, OS build. A report that omits it is not a valid comparison.
+延迟只有在同一台机器上才可比较。每份报告记录硬件指纹：CPU 型号、核心数、内存、磁盘
+类型、操作系统构建号。缺少这些信息的报告不是有效的比较。
 
-### 3. Annotation process and ownership
+### 3. 标注流程与归属
 
-#### 3.1 Owner
+#### 3.1 负责人
 
-The **product owner is the accountable annotation owner** for MVP-0: they write the queries, author the guide, and sign off on the baseline report.
+**产品负责人是 MVP-0 的问责标注负责人**：编写查询、撰写指南并签署基线报告。
 
-An **external second annotator** is recruited for each milestone where a quality gate is claimed. The second annotator independently labels a **20% random sample** (10 queries, 30 claims). Their labels are used only to compute agreement; disagreements are adjudicated in a short written session, and the adjudicated label becomes gold.
+在每个声称达到质量关卡的门槛处，会招募一名**外部第二标注者**。第二标注者独立标注
+一个 **20% 随机样本**（10 条查询、30 条 claim）。其标注只用于计算一致性；分歧在简短的
+书面会议中裁决，裁决后的标签成为金标准。
 
-If no second annotator is available, the overlap sample is self-annotated at two separated time points (≥48 h apart) and the limitation is stated in the baseline report. A self-agreement number is weaker evidence than inter-annotator agreement and must never be reported as if it were the same thing.
+如果没有可用的第二标注者，重叠样本由同一人在两个相隔至少 48 小时的时间点自行标注，
+并在基线报告中说明该限制。自一致性数字比标注者间一致性证据更弱，绝不能当作同一回事
+报告。
 
-#### 3.2 Rules that keep the gold set honest
+#### 3.2 保持金标准诚实的规则
 
-1. **Queries are written before the retriever is run.** The query author may read the corpus, not the system's answers.
-2. **All annotations are blind to configuration.** The annotator sees the question, the answer, and the cited evidence — never which model, chunker, or settings produced it.
-3. **Adjudication is written down.** Every disagreement resolution is recorded with its reason, and the reasons feed the annotation guide.
-4. **The guide changes only between corpus versions.** Silently relaxing a rubric mid-version is how a metric improves without the product improving.
+1. **查询在运行检索器之前编写。** 查询作者可以阅读语料，但不能看系统回答。
+2. **所有标注对配置盲评。** 标注者只看到问题、回答与所引证据——绝不看到是哪个模型、
+   分块器或设置产生的。
+3. **裁决要写下来。** 每次分歧解决都记录理由，理由反哺标注指南。
+4. **指南只在语料版本之间修改。** 在版本中途悄悄放宽评分标准，是让指标变好而产品没
+   变好的方式。
 
-#### 3.3 Agreement targets
+#### 3.3 一致性目标
 
-| Measure | Target |
+| 度量 | 目标 |
 |---|---|
-| Cohen's κ on CIT-2 labels (20% overlap) | ≥ 0.70 |
-| Cohen's κ on CIT-3/CIT-4 sentence labels | ≥ 0.70 |
-| Query-gold span agreement, per span | ≥ 0.80 |
+| CIT-2 标签上的 Cohen's κ（20% 重叠） | ≥ 0.70 |
+| CIT-3/CIT-4 句子标签上的 Cohen's κ | ≥ 0.70 |
+| 查询-金标准 span 一致性，按 span | ≥ 0.80 |
 
-If κ is below 0.70, the rubric — not the annotator — is assumed to be the problem. The guide is rewritten and the sample re-annotated before any baseline is published. A metric with unverified agreement is not a metric.
+如果 κ 低于 0.70，则假定问题在评分标准而非标注者。在发布任何基线之前重写指南并重新
+标注样本。一致性未经验证的指标不算指标。
 
-### 4. Splits and held-out discipline
+### 4. 切分与留出纪律
 
-Queries are split **60/40 by query, stratified by stratum**: 30 dev, 20 held-out.
+查询按 **60/40 按查询切分，并按分层分层抽样**：30 条开发集、20 条留出集。
 
-- The dev split is used freely during development and tuning.
-- The held-out split is run only at a milestone gate (G4, MVP-1 exit, MVP-2 exit) and at most once per milestone.
-- Both splits and their answers are committed. This is not a competition; the control is not secrecy but **counting**: every results file records which split was used, and the baseline report records the cumulative number of held-out runs to date.
+- 开发集在开发与调优期间可自由使用。
+- 留出集只在里程碑关卡（G4、MVP-1 出口、MVP-2 出口）运行，且每个里程碑最多运行一次。
+- 两个切分及其答案都会提交。这不是竞赛；控制手段不是保密，而是**计数**：每个结果文件
+  记录所用切分，基线报告记录迄今累计的留出集运行次数。
 
-A held-out set that has been run twenty times is a dev set. Recording the count is what makes that visible.
+一个被运行过二十次的留出集已经变成开发集。记录次数正是让这一点可见的方式。
 
-### 5. Judges
+### 5. 裁判
 
-**Human judgement is the only source of truth for gate decisions in MVP-0.**
+**在 MVP-0 的关卡决策中，人工判断是唯一事实来源。**
 
-A pinned small LLM judge may be used as a cheap regression signal, subject to all of the following:
+固定的一个小型 LLM 裁判可以作为廉价的回归信号使用，但必须满足以下全部条件：
 
-1. It runs with temperature 0, a pinned prompt, and a pinned model digest, all recorded in the result file as `judge_model`, `judge_prompt_sha256`.
-2. It reaches Cohen's κ ≥ 0.70 against human labels on the 20% overlap sample before it is used as a CI signal at all.
-3. It can fail a build (regression signal) but cannot pass a gate. A gate needs human numbers.
-4. Its scores are reported in a separate row and are never averaged with human scores.
+1. 以温度 0、固定提示与固定模型摘要运行，并全部记录在结果文件中：
+   `judge_model`、`judge_prompt_sha256`。
+2. 在 20% 重叠样本上对人工标签达到 Cohen's κ ≥ 0.70 后，才可作为 CI 信号使用。
+3. 它可以让构建失败（回归信号），但不能通过关卡。关卡需要人工数字。
+4. 其分数在单独一行报告，绝不与人工分数合并平均。
 
-The same rule applies to NLI-based faithfulness models: useful for scale, never the deciding vote at a gate in MVP-0.
+同一规则适用于基于 NLI 的忠实度模型：适合规模化，但在 MVP-0 中绝不是关卡的决定票。
 
-### 6. Harness, storage, and CI
+### 6. 评测工具、存储与 CI
 
-#### 6.1 Layout
+#### 6.1 目录布局
 
 ```text
 eval/
@@ -192,137 +224,174 @@ docs/eval/
   baselines/YYYY-MM-DD-<label>.md
 ```
 
-Raw run outputs go to `eval/runs/` and are gitignored; committed baselines are the Markdown report plus its summary JSON.
+原始运行输出写入 `eval/runs/` 并被 git 忽略；已提交的基线是 Markdown 报告及其摘要 JSON。
 
-#### 6.2 Dependency direction
+#### 6.2 依赖方向
 
-`indexa_eval` may import the product; the product must never import `indexa_eval`. The eval package is not shipped in the sidecar and is excluded from the PyInstaller spec. Importing the harness into the runtime would let evaluation-only code paths reach users.
+`indexa_eval` 可以导入产品；产品绝不能导入 `indexa_eval`。评测包不随 sidecar 发布，并
+从 PyInstaller 规格中排除。把评测工具导入运行时会让仅用于评测的代码路径触达用户。
 
-The harness drives the product through the same application services the HTTP API calls — not through a parallel implementation — so the thing measured is the thing shipped. An HTTP smoke mode runs the same suites against a live core for end-to-end latency and citation resolvability.
+评测工具通过 HTTP API 所调用的同一批应用服务驱动产品——而不是通过一套并行实现——因此
+被测量的就是发布的。HTTP 冒烟模式针对存活核心运行同一批套件，用于端到端延迟与引用
+可解析性。
 
 #### 6.3 CI
 
-| Job | Trigger | Contents |
+| 作业 | 触发 | 内容 |
 |---|---|---|
-| `eval-metrics` | Every pull request | Metric unit tests on tiny golden fixtures with a stub retriever. No model download. Must run in under two minutes. |
-| `eval-retrieval` | Manual dispatch and pre-gate | RET-1/2/3 on the dev split with the pinned embedding model. CPU-only. |
-| `eval-answers` | Local only | CIT-1..CIT-5b with the default local answer model. Needs model weights; too slow and too large for hosted CI. |
+| `eval-metrics` | 每个 pull request | 在极小的金标准夹具上使用桩检索器运行指标单元测试。不下载模型。必须在两分钟内完成。 |
+| `eval-retrieval` | 手动触发与关卡前 | 使用固定嵌入模型在开发集上运行 RET-1/2/3。仅 CPU。 |
+| `eval-answers` | 仅本地 | 使用默认本地回答模型运行 CIT-1..CIT-5b。需要模型权重；对托管 CI 来说太慢也太重。 |
 
-The acceptance criterion from issue #7 — "citation metrics are computed by the same code used in CI" — is satisfied by construction: `eval-metrics` imports the same scoring functions that the answer suite uses, and the fixture test pins their behaviour.
+议题 #7 的验收标准——“引用指标由 CI 使用的同一份代码计算”——通过构造即已满足：
+`eval-metrics` 导入回答套件使用的同一批评分函数，夹具测试固定它们的行为。
 
-#### 6.4 Determinism
+#### 6.4 确定性
 
-Every results file records: corpus version, gold version, harness commit, Python and library versions, embedding model digest, answer model digest, judge model digest and prompt hash, seeds, and hardware fingerprint. Reruns of the same configuration must reproduce RET-1/2/3 exactly; CIT metrics are expected to vary with model nondeterminism and are reported with variance over three runs.
+每个结果文件记录：语料版本、金标准版本、评测工具提交、Python 与库版本、嵌入模型摘要、
+回答模型摘要、裁判模型摘要与提示哈希、随机种子以及硬件指纹。相同配置的重跑必须精确
+复现 RET-1/2/3；CIT 指标预期会随模型非确定性波动，并报告三次运行的方差。
 
-### 7. Thresholds
+### 7. 阈值
 
-#### 7.1 MVP-0 classes
+#### 7.1 MVP-0 类别
 
-| Class | Meaning | Metrics |
+| 类别 | 含义 | 指标 |
 |---|---|---|
-| **Hard gate** | Deterministic or near-deterministic correctness. Fails the build outright. | CIT-1, CIT-5, CIT-5b, and the KB-isolation canaries |
-| **Ship target** | A number fixed now, because it does not depend on an unmeasured model choice. | CIT-2, CIT-3, CIT-4 |
-| **Baseline** | Cannot be set honestly before the first measurement. Run 1 defines the floor. | RET-1, RET-2, RET-3, LAT-*, RES-* |
+| **硬性关卡** | 确定性或近乎确定性的正确性。直接让构建失败。 | CIT-1、CIT-5、CIT-5b 以及知识库隔离金丝雀测试 |
+| **发布目标** | 现在固定的数字，因为它不依赖尚未测量的模型选择。 | CIT-2、CIT-3、CIT-4 |
+| **基线** | 首次测量前无法诚实设定。第 1 次运行定义下限。 | RET-1、RET-2、RET-3、LAT-*、RES-* |
 
-#### 7.2 Values
+#### 7.2 数值
 
-| ID | Metric | MVP-0 rule |
+| ID | 指标 | MVP-0 规则 |
 |---|---|---|
-| CIT-1 | Citation resolvability | **100%** — hard gate |
-| CIT-5 | Abstention accuracy | **≥0.80** — hard gate |
-| CIT-5b | False abstention rate | **≤0.10** — hard gate |
-| CIT-2 | Citation accuracy (micro) | **≥0.90** — ship target |
-| CIT-3 | Citation completeness | **≥0.95** — ship target |
-| CIT-4 | Faithfulness | **≥0.90** — ship target |
-| RET-1 | Recall@10 | Baseline on run 1; floor set by §7.3 |
-| RET-2 | nDCG@10 | Baseline; reported alongside RET-1 |
-| LAT-1 | Retrieval P95 | Keep the ≤800 ms budget from Engineering Process §5 |
-| LAT-2 | Answer P95 | Baseline on run 1; absolute target set at G4 |
-| RES-1 | Peak RSS | Baseline on run 1; must stay within the S10 envelope plus models |
+| CIT-1 | 引用可解析性 | **100%**——硬性关卡 |
+| CIT-5 | 弃答准确率 | **≥0.80**——硬性关卡 |
+| CIT-5b | 误弃答率 | **≤0.10**——硬性关卡 |
+| CIT-2 | 引用准确率（微平均） | **≥0.90**——发布目标 |
+| CIT-3 | 引用完整性 | **≥0.95**——发布目标 |
+| CIT-4 | 忠实度 | **≥0.90**——发布目标 |
+| RET-1 | Recall@10 | 第 1 次运行建立基线；下限由 §7.3 设定 |
+| RET-2 | nDCG@10 | 基线；与 RET-1 一同报告 |
+| LAT-1 | 检索 P95 | 维持工程流程 §5 的 ≤800 ms 预算 |
+| LAT-2 | 回答 P95 | 第 1 次运行建立基线；绝对目标在 G4 设定 |
+| RES-1 | 峰值 RSS | 第 1 次运行建立基线；必须保持在 S10 包络加模型之内 |
 
-LAT-2 is measured, not fixed, because the default answer model and its runtime are not chosen yet (S4/S5 cover the embedding and reranker side; the LLM choice is still open). Setting a number now would be a guess dressed as a decision.
+LAT-2 是测量出来的，不是固定的，因为默认回答模型及其运行时尚未选定（S4/S5 覆盖嵌入与
+重排器部分；LLM 选择仍然开放）。现在定一个数字，只会是把猜测装扮成决策。
 
-#### 7.3 The first-run rule
+#### 7.3 首轮运行规则
 
-"Measure first, then set the threshold" is correct, and it is also how thresholds quietly disappear. Three rules prevent that:
+“先测量，再设阈值”是正确的，但这也是阈值悄悄消失的方式。三条规则防止这种情况：
 
-1. **Run 1 publishes a baseline report** for every metric in §7.2, on the dev split, with confidence intervals.
-2. **The regression floor is set from run 1:** `floor = run1 − max(2 percentage points, paired-bootstrap 95% CI half-width)`. Any later run below the floor fails `eval-retrieval`. The floor is stored in `docs/eval/baselines/` and raised — never lowered — when a new best result is recorded.
-3. **A missed ship target cannot be waived silently.** If run 1 misses CIT-2, CIT-3, or CIT-4, G4 does not close unless the product owner records the number, the cause, and a plan in the G4 evidence. The default is to miss the target at G4 and keep working, not to rewrite the target.
+1. **第 1 次运行发布基线报告**，涵盖 §7.2 的每个指标，基于开发集，并给出置信区间。
+2. **回归下限由第 1 次运行设定：**
+   `floor = run1 − max(2 percentage points, paired-bootstrap 95% CI half-width)`。
+   之后任何低于下限的运行都会使 `eval-retrieval` 失败。下限存储在 `docs/eval/baselines/`
+   中，在新的最佳结果出现时只上调，永不下调。
+3. **错过的发布目标不能被悄悄豁免。** 如果第 1 次运行未达到 CIT-2、CIT-3 或 CIT-4，
+   除非产品负责人在 G4 证据中记录数字、原因与计划，否则 G4 不能关闭。默认做法是在 G4
+   未达目标并继续工作，而不是改写目标。
 
-#### 7.4 Statistics
+#### 7.4 统计
 
-With 50 queries, the 95% confidence interval on RET-1 is roughly ±0.12 at a point estimate of 0.75. **A one- or two-point difference between runs is noise.** Comparisons between configurations use a **paired bootstrap over queries (10,000 resamples)**, and a difference is only reported as real when the paired interval excludes zero. Ranges are reported with every point estimate; a bare number without an interval is not accepted in a gate report.
+在 50 条查询下，当点估计为 0.75 时，RET-1 的 95% 置信区间约为 ±0.12。**运行之间一两个
+百分点的差异是噪声。**配置之间的比较使用**按查询的配对 bootstrap（10,000 次重采样）**，
+只有当配对区间排除零时，差异才被报告为真实。每个点估计都附带范围；没有区间的裸数字
+在关卡报告中不被接受。
 
-### 8. What is out of scope for MVP-0
+### 8. MVP-0 范围之外
 
-- Office, URL, and image documents (parsers do not exist yet — ADR-009).
-- Claim extraction and contradiction metrics as gates (defined above, gated at MVP-1 and MVP-2).
-- Cross-document synthesis quality (MVP-2; needs a human rating rubric that would be guesswork before the feature exists).
-- Long-conversation and multi-turn quality (MVP-0 is single-turn).
-- Adversarial and prompt-injection corpora — a separate security test suite, tracked under the security gate in Engineering Process §7, not under retrieval quality.
+- Office、URL 与图像文档（解析器尚不存在——ADR-009）。
+- 作为关卡的 claim 抽取与矛盾指标（上文已定义，分别在 MVP-1 与 MVP-2 启用）。
+- 跨文档综合质量（MVP-2；在功能存在之前，人工评分标准只能是猜测）。
+- 长对话与多轮质量（MVP-0 为单轮）。
+- 对抗性与提示注入语料——单独的安全测试套件，归入工程流程 §7 的安全关卡，而不是检索
+  质量。
 
-## Rationale
+## 理由
 
-- **Fixed definitions before implementation.** The expensive failure is a metric that is defined after the thing it measures, by whoever wrote that thing.
-- **One gold set, two uses.** Annotated claim spans serve retrieval now and claim extraction later. This halves annotation cost and removes a class of "the two gold sets disagree" bugs.
-- **A private slice.** Synthetic documents have clean spans and public documents have clean layout; neither predicts a user's real drive. Ten private documents catch corpus-specific illusions cheaply.
-- **Strata that separate the retrieval legs.** Q3 and Q4 exist so that hybrid retrieval is justified by evidence rather than by fashion.
-- **Hard gates versus ship targets versus baselines.** Deterministic invariants (citation resolvability, abstention) can be gated on day one. Quality that depends on an unmeasured model cannot; pretending otherwise produces either a fake target or no target.
-- **Human-first judging.** LLM judges are cheap and unstable. Letting one decide a gate would make the gate a measurement of the judge.
-- **Counting held-out runs.** The realistic threat on a solo project is self-deception, not leakage. A visible counter is the cheapest defence.
+- **在实现之前固定定义。** 昂贵的失败是在被测量之物实现之后，由实现者来定义指标。
+- **一套金标准，两种用途。** 标注的 claim span 现在服务检索，以后服务 claim 抽取。
+  这使标注成本减半，并消除一类“两套金标准不一致”的缺陷。
+- **私有切片。** 合成文档有干净的 span，公开文档有干净的版面；两者都不能预测用户的
+  真实硬盘。十篇私有文档能廉价地捕捉语料特有的幻觉。
+- **用分层区分检索的两条腿。** Q3 与 Q4 的存在，使混合检索由证据而非潮流来证明其合理性。
+- **硬性关卡、发布目标与基线。** 确定性不变量（引用可解析性、弃答）可以从第一天起就设
+  关卡。依赖未测量模型的质量则不能；假装能，只会产生虚假目标或没有目标。
+- **人工优先的判断。** LLM 裁判便宜但不稳定。让一个 LLM 裁判决定关卡，会让关卡变成对
+  裁判的测量。
+- **统计留出集运行次数。** 单人项目的现实威胁是自欺，而不是泄露。可见的计数器是最便宜的
+  防线。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**One large corpus with no slices.** Simpler to build, but loses the ability to say *which* slice a regression came from. A synthetic-only corpus flatters the parser; a public-only corpus flatters retrieval on clean prose.
+**一个大语料，不做切片。** 构建更简单，但失去了说明回归来自*哪个*切片的能力。纯合成
+语料会让解析器显得好看；纯公开语料会让在干净散文上的检索显得好看。
 
-**No committed corpus; evaluate on the developer's own files.** Cheapest, and closest to reality — but unreproducible, unreviewable, and it leaks personal data into a package that may one day be a benchmark. Rejected as the primary corpus; kept as the private slice with content excluded.
+**不提交语料；在开发者自己的文件上评测。** 最便宜，也最贴近现实——但不可复现、不可
+评审，并且会把个人数据泄露进一个某天可能成为基准的包中。否决作为主用语料；保留为私有
+切片，内容不进入仓库。
 
-**Define metrics after the first implementation.** Rejected for the reason in Rationale: the definition would be fitted to the implementation.
+**在首次实现之后再定义指标。** 理由同“理由”一节：定义会被塑造成适合实现。
 
-**Use an off-the-shelf RAG benchmark (e.g. a public QA set).** Fast, but measures someone else's documents in someone else's language mix. Useful later as an external reference point; it cannot be the internal regression suite because it does not exercise our parsers, our identity chain, or our citation anchors.
+**使用现成的 RAG 基准（例如某个公开问答集）。** 快，但衡量的是别人的文档和别人的语言
+配比。以后可以作为有用的外部参照点；它不能作为内部回归套件，因为它不锻炼我们的解析器、
+标识链或引用锚点。
 
-**LLM-as-judge only, no human labels.** Would let the suite run on every commit. Rejected for MVP-0 gates: without a human-verified κ, the judge's score is unvalidated. Kept as the cheap regression signal in §5.
+**只用 LLM 裁判，不用人工标签。** 可以让套件在每个提交上运行。MVP-0 关卡否决：没有
+经人工验证的 κ，裁判的分数未经验证。保留为 §5 中的廉价回归信号。
 
-**Absolute thresholds everywhere from day one.** Would look decisive and would be wrong for every latency and retrieval number whose hardware and model are not yet fixed.
+**从第一天起到处使用绝对阈值。** 看起来果断，但对于每个延迟与检索数字都会是错的，
+因为它们的硬件与模型尚未固定。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Any two runs on the same corpus version are comparable.
-- Citation failure modes are separable: wrong citation (CIT-2), missing citation (CIT-3), ungrounded answer (CIT-4).
-- Hybrid retrieval can be justified or rejected with evidence from Q3 versus Q4.
-- The G4 gate has both hard invariants and quality numbers, and the quality numbers cannot be quietly renegotiated.
-- Annotation cost stays bounded: 50 queries, 150 claims, one guide.
+- 同一语料版本上的任意两次运行都可比较。
+- 引用失败模式可以区分：错误引用（CIT-2）、缺失引用（CIT-3）、回答缺乏依据（CIT-4）。
+- 混合检索可以由 Q3 与 Q4 的证据来证明或否定。
+- G4 关卡既有关键不变量也有质量数字，且质量数字不能被悄悄重新谈判。
+- 标注成本保持有界：50 条查询、150 条 claim、一份指南。
 
-### Negative
+### 负面
 
-- Annotation is real work for a solo product owner: roughly 15–25 hours for corpus v1 plus the guide.
-- The 60-document corpus is small; RET-1 has a wide confidence interval and cannot resolve small improvements. Growing it is the fix, and growing it means a corpus `v2` and re-baselining everything.
-- A private slice cannot be peer-reviewed, so its numbers carry less evidential weight than the public slices.
-- The 20% overlap requirement depends on finding a second annotator at each gate; if none is found, the agreement evidence is weaker and must be labelled as such.
-- Committing gold answers makes it possible for a future contributor to overfit deliberately. The held-out run counter makes that visible after the fact, not impossible.
-- Maintaining a seeded generator that emits ground-truth spans is extra code to keep working as the parser changes.
+- 对单人产品负责人而言，标注是实打实的工作：语料 v1 加指南约需 15–25 小时。
+- 60 篇文档的语料偏小；RET-1 的置信区间很宽，无法分辨小的改进。扩大的解决办法，
+  而扩大意味着语料 `v2` 并全部重新建立基线。
+- 私有切片无法同行评审，因此其数字的证据权重低于公开切片。
+- 20% 重叠要求意味着每个关卡都要找到第二标注者；如果找不到，一致性证据更弱，必须
+  如实标注。
+- 提交金标准答案会让未来的贡献者有可能故意过拟合。留出运行计数器让这一点事后可见，
+  而不是杜绝。
+- 维护一个输出真值 span 的带种子生成器，意味着解析器变化时还要保证额外代码继续工作。
 
-## Verification
+## 验证
 
-1. `eval/gold/v1/` parses against a schema; every gold span lies inside its document's extraction and its `quote_hash` matches.
-2. The metric unit tests in `eval-metrics` run on every pull request and pin RET-1, CIT-2, CIT-3, and CIT-4 against hand-computed fixture values.
-3. A full run on the dev split records every field listed in §6.4 and reproduces RET-1/2/3 exactly on a rerun.
-4. The first baseline report exists at `docs/eval/baselines/` with confidence intervals, the hardware fingerprint, and the count of held-out runs.
-5. The 20% overlap sample has a recorded κ per §3.3 before any baseline is published.
-6. The product's dependency graph contains no edge to `indexa_eval`, and the PyInstaller spec excludes it.
+1. `eval/gold/v1/` 能按 schema 解析；每个金标准 span 都位于其文档 extraction 之内，
+   且 `quote_hash` 匹配。
+2. `eval-metrics` 中的指标单元测试在每个 pull request 上运行，并用人工计算的夹具值固定
+   RET-1、CIT-2、CIT-3 与 CIT-4。
+3. 开发集上的完整运行记录 §6.4 列出的每个字段，并在重跑时精确复现 RET-1/2/3。
+4. 第一份基线报告存在于 `docs/eval/baselines/`，包含置信区间、硬件指纹与留出集运行次数。
+5. 在发布任何基线之前，20% 重叠样本已有按 §3.3 记录的 κ。
+6. 产品依赖图中没有指向 `indexa_eval` 的边，且 PyInstaller 规格将其排除。
 
-## Open questions
+## 未决问题
 
-1. Which embedding model digest and ONNX build the retrieval suite pins — resolved by spike S4 before the first baseline.
-2. Whether the default answer model is a local Ollama model or a bundled runtime — this decides what LAT-2 means and is resolved before G4.
-3. Whether the private slice stays at ten documents or grows once real user testing starts; ten is enough to detect a gross corpus illusion, not enough to model a real drive.
-4. Who the external second annotator is for G4, and whether they can be found at all.
-5. Whether public benchmark results (an external QA set) should be reported alongside internal numbers as a credibility signal for a public repository.
-6. How the evaluation suite handles the Server Edition, where a tenant and multiple principals exist and a query may span granted KBs — deferred until that edition starts.
+1. 检索套件固定哪个嵌入模型摘要与 ONNX 构建——由首次基线之前的 spike S4 解决。
+2. 默认回答模型是本地 Ollama 模型还是随包运行时——这决定 LAT-2 的含义，在 G4 之前
+   解决。
+3. 私有切片保持十篇文档，还是在真实用户测试开始后扩大；十篇足以发现明显的语料幻觉，
+   但不足以模拟真实硬盘。
+4. G4 的外部第二标注者是谁，以及是否能找到。
+5. 是否应在内部数字之外报告公开基准结果（外部问答集），作为公开仓库的可信度信号。
+6. 评测套件如何处理服务器版：那里存在租户与多个 principal，查询可能跨越已授权知识库——
+   延后到该版本开始。
 
-## Approval
+## 批准
 
-Accepted on 2026-12-02 by the product owner in issue #7. The definitions in §2, the annotation rules in §3, the split discipline in §4, and the thresholds in §7 are binding for MVP-0. Changing any of them requires a superseding ADR or a new corpus version.
+由产品负责人在议题 #7 中于 2026-12-02 接受。§2 的定义、§3 的标注规则、§4 的切分纪律
+以及 §7 的阈值对 MVP-0 具有约束力。修改其中任何一项需要新的取代 ADR 或新的语料版本。

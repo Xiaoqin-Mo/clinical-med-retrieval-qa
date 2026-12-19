@@ -1,25 +1,24 @@
 # API v1
 
-- **Status:** implemented 2026-12-03 on `main`
-- **Contract:** [`openapi/indexa-v1.json`](../openapi/indexa-v1.json)
-- **Decision:** [ADR-015](adr/0015-local-service-boundary.md)
-- **Gates:** G3 Engineering base
+- **状态：** 已于 2026-12-03 在 `main` 上实现
+- **契约：** [`openapi/indexa-v1.json`](../openapi/indexa-v1.json)
+- **决策：** [ADR-015](adr/0015-local-service-boundary.md)
+- **关卡：** G3 工程基础
 
-The Python core serves a JSON API on a loopback socket. The Tauri shell calls it;
-the renderer never does. The same routes will be called by the evaluation harness
-and, later, by the Server Edition.
+Python 核心在回环套接字上提供 JSON API。Tauri 外壳调用它；渲染器从不直接调用。同一批
+路由之后将由评测工具调用，再以后由服务器版调用。
 
-## Running it
+## 运行
 
-The process reads its configuration from the environment and nothing else:
+进程只从环境变量读取配置，别无其他：
 
-| Variable | Required | Meaning |
+| 变量 | 必需 | 含义 |
 |---|---|---|
-| `INDEXA_API_TOKEN` | yes | Bearer token for this launch. At least 32 characters. |
-| `INDEXA_DB_PATH` | yes | Path to the SQLite file. Created and migrated if absent. |
-| `INDEXA_API_HOST` | no | Loopback host. Default `127.0.0.1`. |
-| `INDEXA_API_PORT` | no | Port. Default `0`, meaning the operating system assigns one. |
-| `INDEXA_SHUTDOWN_ON_STDIN` | no | When `1`, exit cleanly as soon as stdin closes. The shell sets it; a hand-started process should not. |
+| `INDEXA_API_TOKEN` | 是 | 本次启动的 bearer 令牌。至少 32 个字符。 |
+| `INDEXA_DB_PATH` | 是 | SQLite 文件路径。不存在时创建并迁移。 |
+| `INDEXA_API_HOST` | 否 | 回环主机。默认 `127.0.0.1`。 |
+| `INDEXA_API_PORT` | 否 | 端口。默认 `0`，表示由操作系统分配。 |
+| `INDEXA_SHUTDOWN_ON_STDIN` | 否 | 为 `1` 时，stdin 关闭后立即干净退出。外壳会设置它；手动启动的进程不应设置。 |
 
 ```powershell
 $env:INDEXA_API_TOKEN = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
@@ -27,37 +26,34 @@ $env:INDEXA_DB_PATH = "$PWD\indexa.db"
 uv run python -m indexa.api
 ```
 
-It prints one line when it is ready to serve, after the database has been migrated
-and audited:
+在数据库完成迁移与审计、准备好提供服务后，它会打印一行：
 
 ```text
 INDEXA_API_READY port=51234
 ```
 
-## Calling it
+## 调用
 
-Every request needs the bearer token, health included:
+每个请求都需要 bearer 令牌，健康检查也不例外：
 
 ```powershell
 curl.exe -H "Authorization: Bearer $env:INDEXA_API_TOKEN" "http://127.0.0.1:51234/v1/health"
 ```
 
-The guard refuses a request for any of these reasons, in this order:
+守卫按以下顺序因任一原因拒绝请求：
 
-| Condition | Status | `type` |
+| 条件 | 状态码 | `type` |
 |---|---|---|
-| The peer is not loopback | 403 | `urn:indexa:problem:non-local-caller` |
-| `Host` is not `127.0.0.1`, `localhost`, or `::1` | 403 | `urn:indexa:problem:unexpected-host` |
-| The request carries `Origin` | 403 | `urn:indexa:problem:browser-origin` |
-| The token is missing or wrong | 401 | `urn:indexa:problem:unauthorized` |
+| 对端不是回环地址 | 403 | `urn:indexa:problem:non-local-caller` |
+| `Host` 不是 `127.0.0.1`、`localhost` 或 `::1` | 403 | `urn:indexa:problem:unexpected-host` |
+| 请求携带 `Origin` | 403 | `urn:indexa:problem:browser-origin` |
+| 令牌缺失或错误 | 401 | `urn:indexa:problem:unauthorized` |
 
-The `Origin` rule is not decoration: it is why the token can stay out of the
-renderer. See ADR-015.
+`Origin` 规则不是装饰：它正是令牌能留在渲染器之外的原因。见 ADR-015。
 
-## Errors
+## 错误
 
-Every error — including a validation failure the framework would normally render
-itself — is an RFC 9457 problem document:
+每个错误——包括框架本来会自行渲染的校验失败——都是 RFC 9457 problem 文档：
 
 ```json
 {
@@ -69,35 +65,32 @@ itself — is an RFC 9457 problem document:
 }
 ```
 
-Branch on `type`. `instance` echoes the path the caller sent; `detail` never names
-anything the caller did not already name, so a missing row and an out-of-scope row
-are indistinguishable (ADR-002 invariant I8).
+基于 `type` 分支。`instance` 回显调用方发送的路径；`detail` 绝不指名调用方尚未指名的
+任何东西，因此缺失行与作用域之外的行不可区分（ADR-002 不变量 I8）。
 
-## Routes
+## 路由
 
-| Method | Path | Returns |
+| 方法 | 路径 | 返回 |
 |---|---|---|
-| GET | `/v1/health` | `status`, application `version`, `schema_version` |
-| GET | `/v1/knowledge-bases` | Page of Knowledge Bases |
-| GET | `/v1/knowledge-bases/{kb_id}` | One Knowledge Base |
-| GET | `/v1/knowledge-bases/{kb_id}/sources` | Page of Sources, optional `state` filter |
-| GET | `/v1/knowledge-bases/{kb_id}/sources/{source_id}` | One Source with its current locations |
-| GET | `/v1/knowledge-bases/{kb_id}/documents` | Page of Documents, optional `source_id` filter |
-| GET | `/v1/knowledge-bases/{kb_id}/documents/{document_id}` | One Document |
-| GET | `/v1/knowledge-bases/{kb_id}/evidence/{evidence_span_id}` | An anchor resolved to text |
-| POST | `/v1/knowledge-bases/{kb_id}/imports` | Import or rescan a file or folder; returns an `ImportReport` |
+| GET | `/v1/health` | `status`、应用 `version`、`schema_version` |
+| GET | `/v1/knowledge-bases` | 知识库分页列表 |
+| GET | `/v1/knowledge-bases/{kb_id}` | 单个知识库 |
+| GET | `/v1/knowledge-bases/{kb_id}/sources` | Source 分页列表，可选 `state` 过滤 |
+| GET | `/v1/knowledge-bases/{kb_id}/sources/{source_id}` | 单个 Source 及其当前位置 |
+| GET | `/v1/knowledge-bases/{kb_id}/documents` | Document 分页列表，可选 `source_id` 过滤 |
+| GET | `/v1/knowledge-bases/{kb_id}/documents/{document_id}` | 单个 Document |
+| GET | `/v1/knowledge-bases/{kb_id}/evidence/{evidence_span_id}` | 解析到文本的锚点 |
+| POST | `/v1/knowledge-bases/{kb_id}/imports` | 导入或重扫文件/文件夹；返回 `ImportReport` |
 
-List endpoints take `limit` (1–200, default 50) and `offset` and return
-`{"items", "total", "limit", "offset"}`.
+列表端点接受 `limit`（1–200，默认 50）与 `offset`，返回
+`{"items", "total", "limit", "offset"}`。
 
-Timestamps are RFC 3339 in UTC. The database stores epoch milliseconds; that is a
-storage detail.
+时间戳为 UTC 的 RFC 3339 格式。数据库存储纪元毫秒；这是存储细节。
 
-## Resolving a citation
+## 解析引用
 
-`GET /v1/knowledge-bases/{kb_id}/evidence/{evidence_span_id}` is the primitive
-behind ADR-006 and the CIT-1 gate. It returns the sliced quote, the hash algorithm,
-and whether the quote still matches:
+`GET /v1/knowledge-bases/{kb_id}/evidence/{evidence_span_id}` 是 ADR-006 与 CIT-1 关卡
+背后的原语。它返回切出的引文、哈希算法，以及引文是否仍然匹配：
 
 ```json
 {
@@ -120,16 +113,14 @@ and whether the quote still matches:
 }
 ```
 
-Offsets are Unicode code points, not bytes and not UTF-16 units. A tampered
-extraction returns `status: "invalid"` with `invalid_reason: "quote-hash-mismatch"`
-and the slice the anchor now points at — never a redirect to newer text. A span
-that falls outside the extraction returns `invalid_reason: "span-out-of-range"` and
-`quote: null`.
+偏移是 Unicode 码点，不是字节，也不是 UTF-16 码元。被篡改的 extraction 返回
+`status: "invalid"`、`invalid_reason: "quote-hash-mismatch"` 以及锚点现在指向的切片——
+绝不重定向到更新的文本。落到 extraction 之外的 span 返回
+`invalid_reason: "span-out-of-range"` 与 `quote: null`。
 
-## Importing and rescanning
+## 导入与重扫
 
-`POST /v1/knowledge-bases/{kb_id}/imports` is the write path of the identity chain
-(ADR-004, ADR-005):
+`POST /v1/knowledge-bases/{kb_id}/imports` 是标识链的写入路径（ADR-004、ADR-005）：
 
 ```json
 {
@@ -139,20 +130,15 @@ that falls outside the extraction returns `invalid_reason: "span-out-of-range"` 
 }
 ```
 
-`path` must be an absolute path to a regular file or a directory; links and
-junctions are rejected, and links, junctions, and special files found inside the
-tree are skipped and counted, never followed. `storage_mode` (`managed` or
-`linked`) and `keep_snapshot` (Linked only) apply to Sources the call creates;
-an existing Source keeps the mode it was created with.
+`path` 必须是常规文件或目录的绝对路径；链接与 junction 被拒绝，树内发现的链接、junction
+与特殊文件会被跳过并计数，绝不跟随。`storage_mode`（`managed` 或 `linked`）与
+`keep_snapshot`（仅链接模式）应用于该调用创建的 Source；已有 Source 保持创建时的模式。
 
-Calling the endpoint again on the same folder is the manual rescan. A file whose
-size and modification time match its current observation is unchanged and is not
-hashed again; any difference is hashed. A changed file gets a new
-`ContentVersion` and the old one is retained; a rename or move keeps the Source
-id and closes the old location as history; a file that disappears closes its
-location and sets the Source to `missing`, keeping its versions. An identical
-file in the same Knowledge Base reuses the stored bytes (`content_blobs`, one
-copy per hash per KB); no hash lookup ever crosses Knowledge Bases.
+再次对同一文件夹调用该端点就是手动重扫。大小与修改时间都与当前观测匹配的文件视为未
+变化，不会重新哈希；任何差异都会哈希。变化的文件获得新的 `ContentVersion` 并保留旧的；
+重命名或移动保留 Source ID 并把旧位置关闭为历史；消失的文件关闭其位置并将 Source 设为
+`missing`，同时保留其版本。同一知识库内的相同文件重用已存储字节（`content_blobs`，每个
+知识库每个哈希一份副本）；任何哈希查询都绝不跨越知识库。
 
 ```json
 {
@@ -172,44 +158,37 @@ copy per hash per KB); no hash lookup ever crosses Knowledge Bases.
 }
 ```
 
-`errors` and `warnings` list `{"path", "reason"}` entries — for example
-`unreadable`, `file-changed-during-hash`, `symlink`, `ambiguous-move` — so a
-failed file is visible rather than fatal to the import. A missing or foreign
-Knowledge Base is the same 404 before the path is examined; an unusable path is a
-400 with `type` `urn:indexa:problem:invalid-import-path`.
+`errors` 与 `warnings` 列出 `{"path", "reason"}` 条目——例如 `unreadable`、
+`file-changed-during-hash`、`symlink`、`ambiguous-move`——使失败的文件可见，而不是
+让导入致命失败。缺失或属于其他知识库的知识库在检查路径之前就返回相同的 404；不可用的
+路径返回 400，`type` 为 `urn:indexa:problem:invalid-import-path`。
 
-New Sources start in state `registered`; parsing and indexing are the next
-milestone (issues #15, #16). Managed bytes and Linked snapshots live beside the
-database under `blobs/<kb_id>/<hash[:2]>/<hash>` (a snapshot ends in `.gz`).
+新 Source 初始状态为 `registered`；解析与索引是下一个里程碑（议题 #15、#16）。受管
+字节与链接快照位于数据库旁的 `blobs/<kb_id>/<hash[:2]>/<hash>`（快照以 `.gz` 结尾）。
 
-## Changing the contract
+## 修改契约
 
-The document is generated from the application and committed. After changing a
-route:
+文档从应用生成并提交。修改路由后：
 
 ```powershell
 uv run python tools/export_openapi.py
 uv run pytest tests/test_openapi.py
 ```
 
-The test fails when the committed file and the code disagree, so a contract change
-cannot arrive without a diff.
+当已提交文件与代码不一致时测试失败，因此契约变更不可能没有 diff。
 
-Within `/v1` the rules are additive only: a new route, an optional query
-parameter, a new response field. Removing a field, changing a type, or changing
-what an operation means requires `/v2`.
+在 `/v1` 内规则仅为增量：新路由、可选查询参数、新响应字段。删除字段、改变类型或改变
+操作含义需要 `/v2`。
 
-## What is not here yet
+## 尚未包含的内容
 
-- Write routes other than import/rescan: creating and deleting Knowledge Bases and
-  managing Sources arrive with their own issues.
-- Search and answer endpoints. They need the retrieval pipeline from G4.
-- Per-principal authorization. The desktop has one principal (ADR-012); the token
-  carries no scopes.
+- 导入/重扫之外的写入路由：创建与删除知识库、管理 Source 将随各自的议题到来。
+- 搜索与回答端点。它们需要 G4 的检索流水线。
+- 按 principal 的授权。桌面只有一个 principal（ADR-012）；令牌不携带任何作用域。
 
-## References
+## 参考资料
 
-- [ADR-015: Local service boundary and HTTP API v1](adr/0015-local-service-boundary.md)
-- [ADR-002: Knowledge Base metadata isolation](adr/0002-kb-metadata-isolation.md)
-- [ADR-006: Citation anchors and versioning](adr/0006-citation-anchors.md)
+- [ADR-015：本地服务边界与 HTTP API v1](adr/0015-local-service-boundary.md)
+- [ADR-002：知识库元数据隔离](adr/0002-kb-metadata-isolation.md)
+- [ADR-006：引用锚点与版本管理](adr/0006-citation-anchors.md)
 - [Schema v1](schema-v1.md)

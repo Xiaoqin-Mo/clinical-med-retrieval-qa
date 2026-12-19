@@ -1,120 +1,128 @@
-# ADR-006: Citation Anchors and Versioning
+# ADR-006: 引用锚点与版本管理
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#2](https://github.com/BerryUIKI/Indexa/issues/2)
-- **Related:** ADR-004 (identity chain), ADR-005 (linked history), ADR-007 (Claim–Evidence)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#2](https://github.com/BerryUIKI/Indexa/issues/2)
+- **相关：** ADR-004（标识链）、ADR-005（链接存储历史）、ADR-007（Claim–Evidence）
 
-## Context
+## 背景
 
-Citations must remain resolvable after:
+引用必须在以下情况发生之后仍然可解析：
 
-- re-chunking with a different chunk size or strategy
-- re-indexing with a different embedding model
-- re-parsing with a newer parser version
-- the source file being renamed, moved, changed, or deleted
+- 使用不同的分块大小或策略重新分块
+- 使用不同的嵌入模型重新索引
+- 使用更新的解析器版本重新解析
+- 源文件被重命名、移动、修改或删除
 
-Chunk IDs are derived and unstable. Page numbers depend on the parser and are not comparable across parser versions. A citation model based on either would break whenever the pipeline changes.
+Chunk ID 是派生出来的且不稳定。页码取决于解析器，在不同解析器版本之间不可比较。基于
+其中任何一种的引用模型都会在流水线发生变化时失效。
 
-The handoff's §7 lists "paragraph or chunk reference" as an evidence field. That is insufficient for a system whose core promise is traceability.
+交接文档的 §7 将“段落或 chunk 引用”列为证据字段。对于一个以可追溯性为核心承诺的
+系统来说，这还不够。
 
-## Decision
+## 决策
 
-Adopt **span anchors over immutable Extractions**.
+采用**基于不可变 Extraction 的 span 锚点**。
 
-### Anchor definition
+### 锚点定义
 
 ```text
 EvidenceAnchor = (
-  extraction_id,      -- immutable parse of a ContentVersion
-  char_start,         -- Unicode scalar value offset into the extraction text
-  char_end,           -- exclusive
-  quote_hash,         -- hash of the exact quoted text
-  page_start,         -- optional display metadata
-  page_end,           -- optional display metadata
-  section_path        -- optional display metadata
+  extraction_id,      -- 某个 ContentVersion 的不可变解析
+  char_start,         -- 相对于提取文本的 Unicode 标量值偏移
+  char_end,           -- 不包含
+  quote_hash,         -- 精确引文文本的哈希
+  page_start,         -- 可选显示元数据
+  page_end,           -- 可选显示元数据
+  section_path        -- 可选显示元数据
 )
 ```
 
-Rules:
+规则：
 
-1. `extraction_id` is the anchor's identity. It never changes.
-2. `char_start` and `char_end` are **Unicode scalar value (code point) offsets** into the stored extraction text. The text is stored as UTF-8; offsets are not byte offsets and not UTF-16 code units. The extraction records an `offset_encoding_version` so future changes are explicit.
-3. `quote_hash` is computed over the exact text slice using a recorded hash algorithm. It detects corruption or accidental text drift.
-4. `page_start`, `page_end`, and `section_path` come from the extraction's page map and section tree. They are display metadata, not identity.
-5. A `Chunk` is a retrieval unit only. No evidence, claim, or artifact references `chunk_id`.
-6. A citation resolves through:
-   `ArtifactVersion → ArtifactClaim → Claim → EvidenceLink → EvidenceAnchor → Extraction → ContentVersion → Source`.
-   Every step must belong to the same `kb_id`.
+1. `extraction_id` 是锚点的标识，永不改变。
+2. `char_start` 与 `char_end` 是相对于已存储提取文本的 **Unicode 标量值（码点）偏移**。
+   文本以 UTF-8 存储；偏移不是字节偏移，也不是 UTF-16 码元。Extraction 记录
+   `offset_encoding_version`，使未来的变化显式可见。
+3. `quote_hash` 使用已记录的哈希算法对精确文本切片计算，用于发现损坏或意外的文本漂移。
+4. `page_start`、`page_end` 与 `section_path` 来自 Extraction 的页码映射与章节树。它们
+   是显示元数据，不是标识。
+5. `Chunk` 只是检索单元。任何证据、claim 或产物都不引用 `chunk_id`。
+6. 引用按以下路径解析：
+   `ArtifactVersion → ArtifactClaim → Claim → EvidenceLink → EvidenceAnchor → Extraction → ContentVersion → Source`。
+   每一步都必须属于同一个 `kb_id`。
 
-### Re-parsing
+### 重新解析
 
-1. Re-parsing creates a new `Extraction` for the same `ContentVersion`.
-2. Existing evidence continues to point at the old `Extraction`; it is not remapped.
-3. New answers and new evidence use the new `Extraction` once it is marked current.
-4. The UI may show "re-processed" and offer a side-by-side view; it must not silently rewrite history.
+1. 重新解析会为同一个 `ContentVersion` 创建新的 `Extraction`。
+2. 已有证据继续指向旧的 `Extraction`；不会被重新映射。
+3. 一旦新的 `Extraction` 被标记为当前，新的回答与新的证据使用它。
+4. UI 可以显示“已重新处理”并提供并排视图；它不得悄悄改写历史。
 
-### Re-indexing
+### 重新索引
 
-1. Changing the embedding model, dimensions, or chunker creates a new `IndexGeneration`.
-2. Chunks and vectors are rebuilt within the new generation.
-3. Citations are unaffected because they do not reference chunks or vectors.
-4. The old generation is retained until the new one passes verification and rollback is no longer required.
+1. 更换嵌入模型、维度或分块器会创建新的 `IndexGeneration`。
+2. chunk 与向量在新的 generation 内重建。
+3. 引用不受影响，因为它们不引用 chunk 或向量。
+4. 旧 generation 会保留，直到新 generation 通过验证且不再需要回滚。
 
-### Deletion
+### 删除
 
-1. An `Extraction` referenced by evidence cannot be deleted (`ON DELETE RESTRICT`).
-2. Purging a version requires impact analysis and explicit user confirmation (ADR-005).
-3. If a stored extraction is missing or corrupted, the citation is marked **invalid**, never silently redirected to newer text.
+1. 被证据引用的 `Extraction` 不可删除（`ON DELETE RESTRICT`）。
+2. 清除版本需要影响分析与用户显式确认（ADR-005）。
+3. 如果已存储的 Extraction 缺失或损坏，引用会被标记为**无效**，绝不悄悄重定向到更新
+   的文本。
 
-## Rationale
+## 理由
 
-- Character offsets inside an immutable extraction are stable across chunking and embedding changes.
-- `quote_hash` detects drift and corruption cheaply.
-- Page and section are useful to humans but parser-dependent, so they are display metadata.
-- The model decouples three changes that would otherwise be conflated: content, parsing, and indexing.
+- 不可变 Extraction 内部的字符偏移在分块与嵌入变化时保持稳定。
+- `quote_hash` 能以很低的成本发现漂移与损坏。
+- 页码与章节对人类有用，但依赖解析器，因此作为显示元数据。
+- 该模型解耦了三种否则会被混为一谈的变化：内容、解析与索引。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**Chunk IDs.** Rejected. Chunk boundaries change with every chunker or size adjustment; citations would break on re-index.
+**Chunk ID。** 否决。chunk 边界会随每个分块器或大小调整而变化；引用会在重新索引时失效。
 
-**Page and section only.** Rejected. Page numbers are parser-dependent, and section paths are not precise enough for a quote.
+**仅用页码与章节。** 否决。页码依赖解析器，而章节路径对于精确引文来说不够精确。
 
-**Raw quote text only.** Rejected. Repeated quotes are ambiguous without an offset; matching by text alone is fragile.
+**仅存原始引文文本。** 否决。没有偏移时，重复的引文存在歧义；仅靠文本匹配很脆弱。
 
-**Byte offsets into UTF-8.** Rejected as the canonical unit because multi-byte characters make UI selection and cross-language handling error-prone. Code-point offsets with a recorded encoding version are simpler to validate.
+**UTF-8 字节偏移。** 不作为规范单位而否决，因为多字节字符使 UI 选择与跨语言处理容易
+出错。带编码版本记录的码点偏移更易校验。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Citations survive re-chunking, re-embedding, and parser upgrades.
-- Exact highlighting is possible without re-searching the document.
-- The same anchor model works for PDFs, Markdown, Office files, and future formats.
+- 引用在重新分块、重新嵌入与解析器升级后仍然有效。
+- 无需重新搜索文档即可精确高亮。
+- 同一锚点模型适用于 PDF、Markdown、Office 文件及未来格式。
 
-### Negative
+### 负面
 
-- Every cited version must retain its `Extraction` (ADR-005), which costs storage.
-- Re-parsing produces a second extraction; the system must define which one is "current" and communicate it.
-- Code-point offset handling requires care in the UI and in any language that uses UTF-16 internally.
+- 每个被引用的版本必须保留其 `Extraction`（ADR-005），这会占用存储。
+- 重新解析会产生第二份 extraction；系统必须定义哪一份是“当前”并向用户传达。
+- 在 UI 以及任何内部使用 UTF-16 的语言中，码点偏移的处理需要小心。
 
-## Verification
+## 验证
 
-1. Resolve an anchor and compare the extracted slice with `quote_hash`; it matches.
-2. Re-chunk with a different size; existing citations still resolve to the same text.
-3. Change the embedding model and rebuild the index; citations are unchanged.
-4. Re-parse with a newer parser; old citations still point to the old extraction, and new evidence points to the new one.
-5. Corrupt the extraction text; the citation is flagged invalid rather than redirected.
-6. Attempt to delete an extraction referenced by evidence; the database rejects it.
-7. Verify offsets across multi-byte characters (CJK, emoji) by selecting and resolving a span.
+1. 解析一个锚点并将提取的切片与 `quote_hash` 比较；二者匹配。
+2. 用不同大小重新分块；已有引用仍解析到相同文本。
+3. 更换嵌入模型并重建索引；引用不变。
+4. 用更新的解析器重新解析；旧引用仍指向旧 extraction，新证据指向新 extraction。
+5. 损坏 extraction 文本；引用被标记为无效，而不是被重定向。
+6. 尝试删除被证据引用的 extraction；数据库拒绝该操作。
+7. 通过选择并解析一个 span，验证跨多字节字符（CJK、emoji）的偏移。
 
-## Open questions
+## 未决问题
 
-1. Should the UI expose the extraction version (for example "read by parser v3") or hide it behind a details panel?
-2. When a re-parse produces better text, should Indexa offer to migrate citations after user confirmation, or keep them permanently bound to the original extraction?
-3. What is the maximum span length for a single evidence anchor? Very long spans complicate highlighting and verification.
-4. Should `section_path` be normalized across parsers, or stored as a per-extraction structure?
+1. UI 应展示 extraction 版本（例如“由 parser v3 读取”），还是把它藏在详情面板中？
+2. 当重新解析产生更好的文本时，临床医学知识智能检索与辅助问答系统应在用户确认后提供
+   迁移引用，还是让引用永久绑定到原始 extraction？
+3. 单个证据锚点的最大 span 长度是多少？过长的 span 会使高亮与验证复杂化。
+4. `section_path` 应在解析器之间统一规范化，还是按 extraction 分别存储结构？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #2. This decision is binding; changing it requires a superseding ADR.
+由产品负责人在议题 #2 中于 2026-12-01 接受。本决策具有约束力；修改它需要新的取代 ADR。

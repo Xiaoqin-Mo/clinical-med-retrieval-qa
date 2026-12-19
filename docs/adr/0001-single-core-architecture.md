@@ -1,174 +1,140 @@
-# ADR-001: Single-Core Architecture
+# ADR-001: 单核心架构
 
-- **Status:** Accepted (approved 2026-12-03)
-- **Date:** 2026-12-03
-- **Issue:** [#9](https://github.com/BerryUIKI/Indexa/issues/9) (G3)
-- **Related:** ADR-009 (parsing stack), ADR-012 (server tenancy), ADR-015 (local service boundary), [S10 spike](../spikes/s10-packaging/README.md)
+- **状态：** 已接受（2026-12-03 批准）
+- **日期：** 2026-12-03
+- **议题：** [#9](https://github.com/BerryUIKI/Indexa/issues/9)（G3）
+- **相关：** ADR-009（解析技术栈）、ADR-012（服务器版多租户）、ADR-015（本地服务边界）、
+  [S10 spike](../spikes/s10-packaging/README.md)
 
-## Context
+## 背景
 
-Indexa ships as a desktop application first and a Server Edition later. The
-product's core promises — Knowledge Base hard isolation, a stable file identity
-chain, citation anchors that survive re-parsing, and a Claim–Evidence model that
-distinguishes a source claim from a generated one — are all invariants of the
-*business logic*, not of the user interface or the operating system.
+临床医学知识智能检索与辅助问答系统首先以桌面应用形式发布，之后推出服务器版。产品的
+核心承诺——知识库硬隔离、稳定的文件标识链、在重新解析后仍有效的引用锚点，以及区分
+来源 claim 与生成 claim 的 Claim–Evidence 模型——都是*业务逻辑*的不变量，而不是用户
+界面或操作系统的不变量。
 
-The architecture review of 2026-11-29 drew the logical boundary as a Tauri shell
-over a Python core, and left the decision recorded here reserved. Since then the
-pieces that depend on it have been built: the schema enforces the invariants, the
-storage layer enforces scope, and ADR-015 fixes how the shell reaches the core.
-This ADR records the decision those pieces assume, so that the remaining G3 work
-— Tauri sidecar supervision — implements a recorded decision rather than
-discovering one.
+2026-11-29 的架构评审把逻辑边界描绘为 Tauri 外壳覆盖在 Python 核心之上，并把此处
+记录的决策留作预留。此后，依赖它的各部分已经构建：schema 强制不变量，存储层强制
+作用域，ADR-015 确定了外壳如何访问核心。本 ADR 记录这些部分所假设的决策，使剩余
+的 G3 工作——Tauri sidecar 监督——是在实现一项已记录的决策，而不是临时发现一个。
 
-The choice is expensive to reverse. It determines where every invariant is
-enforced, how the desktop is packaged and signed, what the Server Edition shares
-with it, and which language each future contributor has to know.
+这一选择的逆转成本很高。它决定了每项不变量在何处强制、桌面如何打包与签名、服务器版
+与之共享什么，以及每位未来贡献者必须掌握哪门语言。
 
-## Decision
+## 决策
 
-1. **One Python core holds all product logic.** Ingestion, identity resolution,
-   parsing orchestration, indexing, retrieval, claim–evidence handling, artifact
-   generation, and authorization all live in one Python package (`indexa`).
+1. **由一个 Python 核心承载全部产品逻辑。** 摄取、标识解析、解析编排、索引、检索、
+   Claim–Evidence 处理、产物生成和授权都位于同一个 Python 包（`indexa`）中。
 
-2. **The desktop and the Server Edition run the same core.** They differ in
-   deployment — how the process is started, where the database lives, whether the
-   socket is loopback or remote — and not in behaviour. A feature is implemented
-   once.
+2. **桌面版与服务器版运行同一个核心。** 它们的区别在于部署方式——进程如何启动、
+   数据库放在何处、套接字是本机回环还是远程——而不在于行为。每项功能只实现一次。
 
-3. **The desktop shell is Tauri 2 with a Vue 3 renderer.**
+3. **桌面外壳采用 Tauri 2，渲染器采用 Vue 3。**
 
-4. **Rust is limited to the shell, the process, and the operating system.** Launch,
-   token generation, health checking, Job Object cleanup, window management, file
-   dialogs, auto-update, and code signing live in Rust. No business logic, no SQL,
-   and no domain rules live there.
+4. **Rust 仅限于外壳、进程与操作系统层面。** 启动、令牌生成、健康检查、Job 对象
+   清理、窗口管理、文件对话框、自动更新和代码签名位于 Rust 中。其中不包含业务逻辑、
+   SQL 或领域规则。
 
-5. **The shell and the core are separate processes.** The boundary is HTTP over a
-   loopback socket with a per-launch token, as decided in ADR-015.
+5. **外壳与核心是独立进程。** 边界是经由回环套接字的 HTTP，并使用每次启动生成的
+   令牌，如 ADR-015 所决定。
 
-6. **The core ships as a frozen one-directory sidecar** (PyInstaller), not as a
-   Python installation the user maintains.
+6. **核心以冻结的单目录 sidecar 形式发布**（PyInstaller），而不是由用户自行维护的
+   Python 安装。
 
-7. **Heavy imports stay lazy.** Readiness must not wait for parsers, ONNX Runtime,
-   Qdrant, or model loading; those load when a feature first needs them.
+7. **重型导入保持惰性。** 就绪不能等待解析器、ONNX Runtime、Qdrant 或模型加载；
+   它们在功能首次需要时才加载。
 
-8. **Model weights ship separately** from the base installer and are verified on
-   first use.
+8. **模型权重与基础安装包分开分发**，并在首次使用时校验。
 
-9. **Business logic is reached only through the API.** Nothing outside the core —
-   not the shell, not the renderer, not the evaluation harness — reads the database
-   or the vector store directly.
+9. **业务逻辑只能通过 API 访问。** 核心之外的任何部分——外壳、渲染器、评测工具——
+   都不得直接读取数据库或向量存储。
 
-## Rationale
+## 理由
 
-**One implementation of the invariants is the whole point.** Knowledge Base
-isolation, the identity chain, and citation anchoring are the decisions this
-product is built on, and each is enforced by a stack of composite foreign keys,
-scoped repositories, and architecture tests. A second implementation in Rust or
-TypeScript would double the surface that has to pass the canary tests, and the
-second implementation would be the one nobody audits.
+**让不变量只有一份实现，正是本决策的全部意义。** 知识库隔离、标识链与引用锚定是
+本产品赖以构建的决策，每一项都由一叠复合外键、带作用域的仓储以及架构测试强制保证。
+在 Rust 或 TypeScript 中再实现一份会使必须通过金丝雀测试的表面翻倍，而且第二份实现
+正是无人审计的那一份。
 
-**The ecosystem matches the work.** Parsing is Python (ADR-009 chose `pdfplumber`,
-`python-docx`, `openpyxl`, `python-pptx`), inference is ONNX Runtime through
-Python, and the Qdrant client is Python. A core in another language would either
-reimplement these or shell out to Python anyway.
+**技术生态与工作内容匹配。** 解析使用 Python（ADR-009 选择了 `pdfplumber`、
+`python-docx`、`openpyxl`、`python-pptx`），推理通过 Python 使用 ONNX Runtime，
+Qdrant 客户端也是 Python。用其他语言编写核心，要么重新实现这些能力，要么最终还是
+调用 Python。
 
-**Rust is used where Rust is better.** The shell needs native process control, Job
-Objects, window management, and OS integration. Those are the places where a
-managed runtime is a liability, and they are exactly the places where business
-logic does not belong.
+**在 Rust 擅长的领域使用 Rust。** 外壳需要原生进程控制、Job 对象、窗口管理与操作系统
+集成。这些正是托管运行时成为负担的地方，也正是业务逻辑不该存在的地方。
 
-**The packaging risk is measured, not assumed.** S10 built the representative
-stack — FastAPI, uvicorn, the parsers, Qdrant client, ONNX Runtime, tokenizers —
-into a one-directory sidecar: 179 MB on disk, 79 MB compressed, 1.2 s to `/health`
-cold, 138 MB peak RSS, no orphan process. That is well inside the installer and
-readiness budgets.
+**打包风险已经过测量，而非假设。** S10 将代表性技术栈——FastAPI、uvicorn、各解析器、
+Qdrant 客户端、ONNX Runtime、tokenizers——构建为单目录 sidecar：磁盘占用 179 MB，
+压缩后 79 MB，冷启动到 `/health` 为 1.2 秒，峰值 RSS 138 MB，无孤儿进程。这完全在
+安装包与就绪时间预算之内。
 
-**A process boundary makes the core testable on its own.** The evaluation harness
-from ADR-011 drives the same HTTP routes the shell uses, so the thing being
-measured is the thing that ships.
+**进程边界让核心可以被独立测试。** ADR-011 的评测工具驱动的是外壳使用的同一批 HTTP
+路由，因此被测量的正是真正发布的东西。
 
-## Alternatives considered
+## 考虑过的替代方案
 
-**All-Rust core.** Rejected. Rust has no equivalent of the parsing and inference
-stack, the Server Edition would strand, and two implementations of the invariants
-is precisely the cost this decision exists to avoid. Revisit only for a component,
-not for the core.
+**全 Rust 核心。** 否决。Rust 没有等价的解析与推理技术栈，服务器版会被搁浅，而两份
+不变量实现正是本决策要避免的成本。只为某个组件重新考虑，而不是为核心。
 
-**All-TypeScript core (Electron or Tauri with a Node sidecar).** Rejected. The
-runtime is heavier, process control is weaker than Rust's, and the ML ecosystem is
-worse than Python's.
+**全 TypeScript 核心（Electron 或带 Node sidecar 的 Tauri）。** 否决。运行时更重，
+进程控制弱于 Rust，机器学习生态也不如 Python。
 
-**Rust core with Python workers for parsing and inference.** Rejected for MVP. It
-buys nothing that is currently measured, and it introduces two runtimes and two
-internal boundaries. If a measured hot path later needs Rust, the right shape is a
-worker behind the existing contract, not a rewritten core.
+**Rust 核心 + Python worker 负责解析与推理。** MVP 阶段否决。它没有带来任何当前已
+测量的收益，却引入了两个运行时和两条内部边界。如果以后某条经过测量的热路径确实需要
+Rust，正确的形态是在既有契约之后放置一个 worker，而不是重写核心。
 
-**A separate implementation for the Server Edition.** Rejected. The product's claim
-is that the same guarantees hold on a server; two implementations make that claim
-unverifiable.
+**为服务器版单独实现一套核心。** 否决。产品的声明是同样的保证在服务器上同样成立；
+两份实现会让这一声明无法验证。
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Every invariant is enforced in one place, with one test suite.
-- The desktop and the Server Edition cannot drift apart in behaviour.
-- The evaluation harness measures the same code path the product runs.
-- A single language covers the domain, storage, ingestion, retrieval, and
-  evaluation of the product.
+- 每项不变量都在同一处强制，只有一套测试。
+- 桌面版与服务器版的行为不会分叉。
+- 评测工具测量的正是产品运行的代码路径。
+- 单一语言覆盖产品的领域、存储、摄取、检索与评测。
 
-### Negative
+### 负面
 
-- Python's startup and memory are part of the product's budget. Lazy imports and
-  the readiness contract are mitigations, not a fix.
-- The sidecar is a frozen binary that antivirus products may treat with suspicion;
-  signing and reputation are G5 work.
-- Concurrency is bounded by the GIL. The design answers this with processes and a
-  single-writer queue rather than threads, which constrains how the ingestion
-  worker is built.
-- Rust can accumulate logic one convenient function at a time. The rule in
-  decision 4 needs an enforcement mechanism once there is Rust code to check.
+- Python 的启动时间与内存占用计入产品预算。惰性导入与就绪契约是缓解措施，而非根治。
+- sidecar 是冻结的二进制文件，杀毒软件可能对其保持警惕；签名与信誉属于 G5 工作。
+- 并发受 GIL 限制。设计通过多进程与单写者队列而非线程来应对，这约束了摄取 worker
+  的构建方式。
+- Rust 可能一次一个“方便的函数”逐渐积累逻辑。等到有 Rust 代码可检查时，决策 4 需要
+  相应的强制机制。
 
-### Revisit conditions
+### 重新审视条件
 
-- A measured path — indexing throughput, embedding, or parsing — cannot meet its
-  budget in Python. The answer is a worker behind the same contract, not a
-  rewritten core.
-- The Server Edition needs to run without Python at all.
-- The frozen sidecar cannot be signed or distributed acceptably on a target
-  platform.
+- 某条经过测量的路径——索引吞吐、嵌入或解析——在 Python 中无法满足预算。答案是在
+  同一契约之后使用 worker，而不是重写核心。
+- 服务器版需要完全不依赖 Python 运行。
+- 冻结的 sidecar 无法在目标平台上以可接受的方式签名或分发。
 
-## Verification
+## 验证
 
-1. S10 measured the packaging and startup budgets: 179 MB, 1.2 s cold start, no
-   orphan process. Tauri integration was outside its scope and is G3 work.
-2. ADR-015's tests exercise the process boundary the decision relies on, including
-   a real process that announces its port and answers over a socket.
-3. The schema audit, the isolation canaries, and the SQL confinement test prove
-   that the invariants live in the core rather than in a caller.
-4. At G5, the shipped installer must contain the frozen sidecar and no system
-   Python dependency.
-5. Once `src-tauri` exists, an architecture test must fail if it contains SQL or
-   domain logic.
+1. S10 测量了打包与启动预算：179 MB、冷启动 1.2 秒、无孤儿进程。Tauri 集成不在其
+   范围内，属于 G3 工作。
+2. ADR-015 的测试覆盖了本决策依赖的进程边界，包括一个真实宣布端口并在套接字上应答的
+   进程。
+3. schema 审计、隔离金丝雀测试以及 SQL 边界测试证明不变量位于核心中，而非调用方。
+4. 在 G5，发布的安装包必须包含冻结的 sidecar，且不依赖系统 Python。
+5. 一旦 `src-tauri` 存在，如果其中出现 SQL 或领域逻辑，架构测试必须失败。
 
-## Open questions
+## 未决问题
 
-1. Is the frozen sidecar the only shipped form of the core, or will a developer
-   build also run from a virtual environment? (S10 assumes frozen.)
-2. Who verifies model checksums on first use — the shell before handing off, or the
-   core on load?
-3. Who restarts the core after a crash, how many times, and what state does the
-   user see during the restart?
-4. Does the Server Edition ship the same frozen sidecar, or a container image built
-   from the same package?
+1. 冻结的 sidecar 是核心唯一的发布形态，还是开发者构建也可以从虚拟环境运行？
+   （S10 假设为冻结形态。）
+2. 谁在首次使用时校验模型校验和——外壳在移交之前，还是核心在加载时？
+3. 核心崩溃后由谁重启、重启多少次，重启期间用户看到什么状态？
+4. 服务器版是发布同一个冻结 sidecar，还是用同一 Python 包构建的容器镜像？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-03 by the product owner in issue #9. This decision is binding;
-changing it requires a superseding ADR.
+由产品负责人在议题 #9 中于 2026-12-03 接受。本决策具有约束力；修改它需要新的取代
+ADR。
 
-The open questions above do not change the decision. Questions 2 and 3 — who
-verifies model checksums and who restarts a crashed core — are answered by the
-Tauri sidecar supervision that closes G3. Questions 1 and 4 are deployment details
-that can be settled when the installer and the Server Edition are built.
+上述未决问题不改变本决策。问题 2 与 3——谁校验模型校验和、谁重启崩溃的核心——由
+关闭 G3 的 Tauri sidecar 监督回答。问题 1 与 4 是部署细节，可在构建安装包与服务器版
+时确定。

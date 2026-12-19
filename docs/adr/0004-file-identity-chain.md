@@ -1,88 +1,101 @@
-# ADR-004: File Identity Chain
+# ADR-004: 文件标识链
 
-- **Status:** Accepted (approved 2026-12-01)
-- **Date:** 2026-12-01
-- **Issue:** [#2](https://github.com/BerryUIKI/Indexa/issues/2)
-- **Related:** ADR-002 (metadata isolation), ADR-005 (linked history), ADR-006 (citation anchors)
+- **状态：** 已接受（2026-12-01 批准）
+- **日期：** 2026-12-01
+- **议题：** [#2](https://github.com/BerryUIKI/Indexa/issues/2)
+- **相关：** ADR-002（元数据隔离）、ADR-005（链接存储历史）、ADR-006（引用锚点）
 
-## Context
+## 背景
 
-ADR-002 requires every row to carry `kb_id` and every reference to use a composite foreign key. Within that boundary, Indexa must answer three different questions without conflating them:
+ADR-002 要求每一行都携带 `kb_id`，每个引用都使用复合外键。在该边界内，
+临床医学知识智能检索与辅助问答系统必须回答三个不同的问题，且不能混淆它们：
 
-1. **Which logical source is this?** (identity)
-2. **Where is it now, and where was it before?** (location)
-3. **What content and which parse does this citation refer to?** (version)
+1. **这是哪个逻辑来源？**（标识）
+2. **它现在在哪里，之前又在哪里？**（位置）
+3. **这条引用指向哪份内容和哪次解析？**（版本）
 
-Paths are observations, not identity: a file can be renamed, moved, or appear under a new drive letter. Content hashes identify bytes, not sources: two copies share content but are different sources. A parser upgrade changes the extracted text without changing the bytes. An embedding-model change rebuilds the index without changing either.
+路径是观测值，不是标识：文件可以被重命名、移动，或出现在新的盘符下。内容哈希标识
+的是字节，不是来源：两个副本共享内容，但属于不同来源。解析器升级会改变提取出的文本，
+而不改变字节。嵌入模型变更会重建索引，而以上两者都不改变。
 
-The four IDs proposed in the handoff (`Source ID`, fingerprint, path, `Document Version ID`) cannot express these distinctions.
+交接文档中提出的四个 ID（`Source ID`、fingerprint、path、`Document Version ID`）
+无法表达这些区分。
 
-## Decision
+## 决策
 
-Adopt the following identity chain.
+采用以下标识链。
 
 ```text
-Source (logical origin)
-  ├── SourceLocation (path + volume + native file id history)
-  ├── Document (logical document; one source may yield several)
-  └── ContentVersion (immutable bytes identity)
-        └── Extraction (immutable parse: text, page map, tables)
-              └── Chunk (retrieval unit within an IndexGeneration)
+Source（逻辑来源）
+  ├── SourceLocation（路径 + 卷 + 原生文件 ID 历史）
+  ├── Document（逻辑文档；一个来源可以产出多个文档）
+  └── ContentVersion（不可变的字节标识）
+        └── Extraction（不可变解析：文本、页码映射、表格）
+              └── Chunk（IndexGeneration 内的检索单元）
 ```
 
-| Entity | Responsibility | Immutable? |
+| 实体 | 职责 | 不可变？ |
 |---|---|---|
-| `Source` | Stable logical identity of an imported file, URL, or connector object | No (status and name can change) |
-| `SourceLocation` | Path and native identity observations over time | No (history rows are append-only) |
-| `Document` | Logical document that users open and cite | No |
-| `ContentVersion` | One content hash of the source bytes | Yes |
-| `Extraction` | One parse of a `ContentVersion` by a specific parser and configuration | Yes |
-| `IndexGeneration` | Embedding model, dimensions, and chunker version | Yes |
-| `Chunk` | Retrieval unit derived from an `Extraction` in a generation | Yes |
+| `Source` | 已导入文件、URL 或连接器对象的稳定逻辑标识 | 否（状态与名称可变） |
+| `SourceLocation` | 随时间变化的路径与原生标识观测 | 否（历史行仅追加） |
+| `Document` | 用户打开和引用的逻辑文档 | 否 |
+| `ContentVersion` | 来源字节的一个内容哈希 | 是 |
+| `Extraction` | 特定解析器与配置对某个 `ContentVersion` 的一次解析 | 是 |
+| `IndexGeneration` | 嵌入模型、维度与分块器版本 | 是 |
+| `Chunk` | 某个 generation 内从 `Extraction` 派生的检索单元 | 是 |
 
-Rules:
+规则：
 
-1. `Source.id` is a UUID generated at registration; it never changes.
-2. `SourceLocation` records `path`, `volume_id`, `file_id`, `first_seen_at`, `last_seen_at`, `is_current`, and `missing_since`. Only one row per Source is current.
-3. `ContentVersion` is created when the bytes change. It stores `hash_algo`, `content_hash`, `size_bytes`, `captured_at`, `origin` (`managed` / `linked` / `snapshot`), and a blob reference when bytes are stored.
-4. `Document` is the user-facing logical document. Most files produce one Document; containers such as archives or email may produce several. Each Document has its own citations.
-5. `Extraction` is created when a `ContentVersion` is parsed. It stores parser name, parser version, config hash, text, text hash, page map, and tables. It is never updated.
-6. `IndexGeneration` is created when the embedding model, dimensions, or chunker changes. Rebuilding the index creates a new generation; it does not create a new `ContentVersion` or `Extraction`.
-7. `Chunk` rows belong to one generation and one extraction. They store character offsets, text hash, page, and section path. A chunk is never a citation anchor (ADR-006).
-8. Re-parsing creates a new `Extraction` for the same `ContentVersion`. It does not create a new user-visible document version.
-9. A user-visible "document version" maps to a `ContentVersion`. The UI may additionally show "re-processed" when the current `Extraction` differs from the one an old citation used.
+1. `Source.id` 是注册时生成的 UUID，永不改变。
+2. `SourceLocation` 记录 `path`、`volume_id`、`file_id`、`first_seen_at`、
+   `last_seen_at`、`is_current` 与 `missing_since`。每个 Source 只有一行是当前行。
+3. 字节变化时创建 `ContentVersion`。它存储 `hash_algo`、`content_hash`、
+   `size_bytes`、`captured_at`、`origin`（`managed` / `linked` / `snapshot`），
+   以及存储字节时的 blob 引用。
+4. `Document` 是面向用户的逻辑文档。大多数文件只产生一个 Document；归档包或邮件等
+   容器可能产生多个。每个 Document 拥有自己的引用。
+5. 解析 `ContentVersion` 时创建 `Extraction`。它存储解析器名称、解析器版本、配置哈希、
+   文本、文本哈希、页码映射与表格。它永不更新。
+6. 嵌入模型、维度或分块器变化时创建 `IndexGeneration`。重建索引会创建新的 generation；
+   它不会创建新的 `ContentVersion` 或 `Extraction`。
+7. `Chunk` 行属于一个 generation 与一个 extraction。它们存储字符偏移、文本哈希、页码与
+   章节路径。chunk 绝不是引用锚点（ADR-006）。
+8. 重新解析会为同一个 `ContentVersion` 创建新的 `Extraction`。它不会创建新的用户可见
+   文档版本。
+9. 用户可见的“文档版本”映射到一个 `ContentVersion`。当当前 `Extraction` 与旧引用所用
+   的不同，UI 还可以额外显示“已重新处理”。
 
-## Rename and move detection
+## 重命名与移动检测
 
-Native file identity is the primary signal; content hash is the fallback; paths are only hints.
+原生文件标识是主要信号；内容哈希是回退手段；路径只是线索。
 
-| Platform | Mechanism | Stability |
+| 平台 | 机制 | 稳定性 |
 |---|---|---|
-| Windows (NTFS/ReFS) | `GetFileInformationByHandleEx(FileIdInfo)` — volume serial and 128-bit file ID | Stable within a volume |
-| macOS (APFS/HFS+) | `stat` `st_dev + st_ino` | Stable within a volume |
-| Linux | `stat` `st_dev + st_ino` | Stable within a volume |
-| SMB / network share | Server-dependent, may be unstable | Low; fall back to content hash |
-| Cloud placeholder | Metadata may exist while content is dehydrated | Defer hashing until hydrated |
+| Windows（NTFS/ReFS） | `GetFileInformationByHandleEx(FileIdInfo)`——卷序列号与 128 位文件 ID | 卷内稳定 |
+| macOS（APFS/HFS+） | `stat` `st_dev + st_ino` | 卷内稳定 |
+| Linux | `stat` `st_dev + st_ino` | 卷内稳定 |
+| SMB / 网络共享 | 取决于服务器，可能不稳定 | 低；回退到内容哈希 |
+| 云端占位文件 | 内容尚未水合时可能只有元数据 | 延迟到水合后再哈希 |
 
-Resolution algorithm:
+解析算法：
 
-1. A watcher event with old and new paths records a location move (highest confidence).
-2. A matching `file_id` within the same KB identifies the same Source as moved.
-3. Otherwise, match a missing Source by `content_hash`. A match is a move when exactly one candidate exists.
-4. If several missing Sources share the hash, the move is ambiguous; ask the user.
-5. `size + mtime` never triggers an automatic merge. At most it creates a probable-duplicate suggestion.
+1. 携带新旧路径的 watcher 事件记录一次位置移动（置信度最高）。
+2. 同一知识库内匹配的 `file_id` 表明是同一个 Source 发生了移动。
+3. 否则按 `content_hash` 匹配一个丢失的 Source。恰好存在一个候选时，匹配视为移动。
+4. 如果多个丢失的 Source 共享同一哈希，移动存在歧义；询问用户。
+5. `size + mtime` 绝不触发自动合并。它最多生成一个疑似重复建议。
 
-Edge cases that must be handled:
+必须处理的边缘情况：
 
-- **copy + delete:** the file ID changes while the hash stays the same; treat it as a move only when no other copy remains.
-- **hard links:** one file ID, several paths; one Source with several current locations.
-- **symlinks and junctions:** do not follow by default; record the link target.
-- **case and Unicode:** compare with NFC-normalized keys; display the original string.
-- **drive-letter changes:** store a volume GUID and relative path, not only `X:\...`.
-- **offline or unmounted:** keep the Source and Locations, set state `offline`, never delete.
-- **file changed during hashing:** stat before and after; retry if size or mtime changed.
+- **复制 + 删除：** 文件 ID 变化而哈希不变；仅当不存在其他副本时才视为移动。
+- **硬链接：** 一个文件 ID、多个路径；一个 Source 拥有多个当前位置。
+- **符号链接与 junction：** 默认不跟随；记录链接目标。
+- **大小写与 Unicode：** 使用 NFC 规范化后的键比较；显示原始字符串。
+- **盘符变化：** 存储卷 GUID 与相对路径，而不是只存 `X:\...`。
+- **离线或未挂载：** 保留 Source 与 Location，将状态设为 `offline`，绝不删除。
+- **哈希过程中文件变化：** 前后各做一次 stat；若大小或 mtime 变化则重试。
 
-## State machine
+## 状态机
 
 ```text
 discovered → probing → registered → hashing → parsing → extracting → indexing → active
@@ -96,38 +109,40 @@ active ──(content changed)──> superseded (old ContentVersion retained)
    └──(user confirms deletion)──────> tombstoned (metadata retained; index may be purged)
 ```
 
-## Consequences
+## 后果
 
-### Positive
+### 正面
 
-- Rename and move no longer fragment history.
-- Content changes, parser upgrades, and index rebuilds are independently representable.
-- Citations can point to a stable `Extraction` even after re-indexing.
-- Managed and Linked storage share one model.
+- 重命名与移动不再割裂历史。
+- 内容变化、解析器升级与索引重建可以分别表示。
+- 即使在重新索引之后，引用仍能指向稳定的 `Extraction`。
+- 受管存储与链接存储共享同一个模型。
 
-### Negative
+### 负面
 
-- More entities than the handoff's four IDs; queries join more tables.
-- Native file identity is platform-specific and must be tested per platform.
-- Containers that produce multiple Documents need product rules for display and deletion.
+- 实体比交接文档中的四个 ID 更多；查询需要连接更多表。
+- 原生文件标识因平台而异，必须逐平台测试。
+- 会产生多个 Document 的容器需要产品层面的显示与删除规则。
 
-## Verification
+## 验证
 
-1. Rename a file within a volume; the Source ID and version history are preserved.
-2. Move a file across volumes; the content-hash fallback identifies it or asks for confirmation.
-3. Change file content; a new `ContentVersion` and `Extraction` are created and the old ones are retained.
-4. Upgrade a parser; a new `Extraction` is created and no new `ContentVersion` is created.
-5. Change the embedding model; a new `IndexGeneration` is created and no new `Extraction` is created.
-6. Delete a linked file; the Source becomes `missing` and its history and citations remain resolvable.
-7. Insert a child row with a different `kb_id`; the composite foreign key rejects it (ADR-002).
+1. 在卷内重命名文件；Source ID 与版本历史得到保留。
+2. 跨卷移动文件；内容哈希回退能够识别它，或请求确认。
+3. 修改文件内容；创建新的 `ContentVersion` 与 `Extraction`，并保留旧的。
+4. 升级解析器；创建新的 `Extraction`，不创建新的 `ContentVersion`。
+5. 更换嵌入模型；创建新的 `IndexGeneration`，不创建新的 `Extraction`。
+6. 删除链接文件；Source 变为 `missing`，其历史与引用仍可解析。
+7. 插入 `kb_id` 不同的子行；复合外键拒绝它（ADR-002）。
 
-## Open questions
+## 未决问题
 
-1. Spike S2 must confirm native file ID behavior on Windows, macOS, Linux, SMB, and OneDrive placeholders.
-2. For archives and email, should each entry be a Document, or should the container be one Document with attachments? The MVP may restrict to one Document per Source and expand later.
-3. What is the grace period before `missing` becomes user-visible?
-4. Should multiple hard-linked paths be shown as one Source with several locations, or as separate Sources?
+1. Spike S2 必须确认 Windows、macOS、Linux、SMB 与 OneDrive 占位文件上的原生文件 ID
+   行为。
+2. 对于归档包和邮件，每个条目应是一个 Document，还是容器本身是一个带附件的 Document？
+   MVP 可以限制为每个 Source 一个 Document，之后再扩展。
+3. 从变为 `missing` 到对用户可见的宽限期是多久？
+4. 多个硬链接路径应显示为一个带多个位置的 Source，还是多个独立 Source？
 
-## Approval
+## 批准
 
-Accepted on 2026-12-01 by the product owner in issue #2. This decision is binding; changing it requires a superseding ADR.
+由产品负责人在议题 #2 中于 2026-12-01 接受。本决策具有约束力；修改它需要新的取代 ADR。

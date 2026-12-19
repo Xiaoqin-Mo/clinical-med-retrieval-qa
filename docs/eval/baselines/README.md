@@ -1,64 +1,56 @@
-# Evaluation Baselines
+# 评测基线
 
-One directory for the reports that a gate decision rests on. A report here is a
-claim that "on this corpus, this build, this machine, the product scored these
-numbers" — so it has to carry enough detail for someone else to dispute it.
+存放关卡决策所依据报告的目录。这里的报告声称“在这个语料、这个构建、这台机器上，产品
+得到这些数字”——因此它必须携带足够细节，让别人能够质疑它。
 
-## Naming
+## 命名
 
 ```text
 docs/eval/baselines/YYYY-MM-DD-<label>.md
 docs/eval/baselines/YYYY-MM-DD-<label>.json
 ```
 
-`<label>` is a short slug: `mvp0-run1`, `g4-heldout`, `reranker-experiment`.
-The `.md` is written for a reader; the `.json` is the same scorecard in machine
-form. Both come from one command and are never edited by hand.
+`<label>` 是短 slug：`mvp0-run1`、`g4-heldout`、`reranker-experiment`。`.md` 面向
+读者；`.json` 是同一份记分卡的机器可读形式。两者都来自同一条命令，绝不手工编辑。
 
-## What a report must contain
+## 报告必须包含的内容
 
-The harness template writes all of it. A report missing any of these is not a
-baseline:
+评测工具模板会写出全部内容。缺少以下任何一项的报告不是基线：
 
-- Corpus version and document count, gold version and query count.
-- The split under test and its query count.
-- The cumulative held-out run count from `heldout-runs.json`.
-- The harness commit, timestamp, and hardware fingerprint (CPU, cores, RAM, disk
-  type, OS build, Python).
-- Every point estimate with a 95% percentile bootstrap interval.
-- Hard gates and ship targets with an explicit pass, fail, or "not measured".
-- Caveats: undefined metrics, stub runs, missing judgements.
+- 语料版本与文档数、金标准版本与查询数。
+- 被测切分及其查询数。
+- 来自 `heldout-runs.json` 的累计留出集运行次数。
+- 评测工具提交、时间戳与硬件指纹（CPU、核心数、内存、磁盘类型、操作系统构建号、
+  Python）。
+- 每个点估计及其 95% 百分位 bootstrap 区间。
+- 硬性关卡与发布目标，明确标注通过、失败或“未测量”。
+- 注意事项：未定义的指标、桩运行、缺失的判断。
 
-A dash in the metrics table means **undefined for this run**, never zero.
+指标表中的短横线表示**本次运行未定义**，绝不是零。
 
-## Publishing rules
+## 发布规则
 
-1. **The corpus must be complete.** `python -m indexa_eval score` refuses to
-   score against an incomplete manifest. Corpus `v1` has the synthetic and public
-   slices (50 of 60 documents); the private slice must be recorded in the manifest
-   before any baseline can exist. This is deliberate.
-2. **Agreement must be recorded.** Cohen's κ ≥ 0.70 on the 20% overlap sample
-   (ADR-011 §3.3), or an explicitly labelled self-agreement figure. Measure it
-   with `python -m indexa_eval agreement`; the command fails below target and
-   refuses to score a degenerate sample. A number with unverified agreement is
-   not a metric.
-3. **The split is named.** The dev split may be used freely. The held-out split
-   is run at a milestone gate and at most once per milestone; `--record-heldout`
-   increments the counter, which the report prints.
-4. **Ranges travel with the point.** A bare number is not accepted in a gate
-   report (ADR-011 §7.4).
-5. **Human labels decide the gate.** An LLM judge may appear as a separate row
-   and may fail a build; it cannot pass a gate (ADR-011 §5).
+1. **语料必须完整。** `python -m indexa_eval score` 拒绝针对不完整的清单评分。语料 `v1`
+   有合成与公开切片（60 篇文档中的 50 篇）；在存在任何基线之前，私有切片必须先记录到
+   清单中。这是刻意的。
+2. **一致性必须记录。** 20% 重叠样本上的 Cohen's κ ≥ 0.70（ADR-011 §3.3），或有明确
+   标注的自一致性数字。用 `python -m indexa_eval agreement` 测量；命令低于目标时失败，
+   并拒绝为退化样本评分。一致性未经验证的数字不算指标。
+3. **切分必须标明。** 开发集可以自由使用。留出集在里程碑关卡运行，每个里程碑最多一次；
+   `--record-heldout` 递增计数器，报告会打印它。
+4. **区间随点估计一起出现。** 关卡报告不接受裸数字（ADR-011 §7.4）。
+5. **人工标签决定关卡。** LLM 裁判可以作为单独一行出现，也可以让构建失败；它不能通过
+   关卡（ADR-011 §5）。
 
-## The regression floor
+## 回归下限
 
-Run 1 sets a floor per baseline metric:
+第 1 次运行为每个基线指标设定下限：
 
 ```text
 floor = run1_point - max(0.02, paired-bootstrap 95% CI half-width)
 ```
 
-Floors live in `floors.json`, keyed by metric:
+下限存放在 `floors.json` 中，按指标为键：
 
 ```json
 {
@@ -68,24 +60,20 @@ Floors live in `floors.json`, keyed by metric:
 }
 ```
 
-Rules:
+规则：
 
-- `score --floor floors.json` prints a comparison and exits non-zero below a
-  floor.
-- A floor **rises** when a new best result is recorded; it never falls.
-- A missed ship target (CIT-2, CIT-3, CIT-4) does not fail the build. It must be
-  recorded at G4 with the number, the cause, and a plan; the default is to keep
-  working, not to rewrite the target.
+- `score --floor floors.json` 打印比较结果，低于下限时以非零退出。
+- 新的最佳结果被记录时，下限**上调**；永不下调。
+- 错过的发布目标（CIT-2、CIT-3、CIT-4）不会使构建失败。它必须在 G4 记录数字、原因与
+  计划；默认是继续工作，而不是改写目标。
 
-## Current state
+## 当前状态
 
-| Corpus | Status | Baseline |
+| 语料 | 状态 | 基线 |
 |---|---|---|
-| v1 | 50 documents: 30 synthetic + 20 public; 175 claims and 60 queries (36 dev, 24 held out), gold `v2`: the synthetic slice plus the five public Markdown chapters; the 15 public PDFs carry no spans yet | None — blocked on the private slice |
+| v1 | 50 篇文档：30 合成 + 20 公开；175 条 claim 与 60 条查询（36 开发、24 留出），gold `v2`：合成切片加五篇公开 Markdown 章节；15 篇公开 PDF 尚无 span | 无——被私有切片阻塞 |
 
-The synthetic slice is committed and reproducible from seed `20261203`
-(`python -m indexa_eval generate`). The public slice is committed with its source
-URLs, licences, and hashes in `eval/corpus/v1/public/SOURCES.json`. Its numbers
-alone are not a product baseline: synthetic text measures the harness, and public
-text without gold spans measures retrieval on documents no query was written for.
-The private slice supplies the last ten documents and must be all PDF.
+合成切片已提交，且可从种子 `20261203` 复现（`python -m indexa_eval generate`）。公开
+切片已提交，其来源 URL、许可证与哈希位于 `eval/corpus/v1/public/SOURCES.json`。仅凭它
+的数字不构成产品基线：合成文本衡量的是评测工具，而没有金标准 span 的公开文本衡量的是
+在从未为其编写查询的文档上的检索。私有切片补齐最后十篇文档，且必须全部为 PDF。
