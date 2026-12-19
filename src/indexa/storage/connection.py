@@ -1,7 +1,7 @@
 """SQLite connection factory.
 
-Every connection in Indexa is opened here so that the pragmas that make the
-schema constraints real are set in one place:
+Every connection in 临床医学知识智能检索与辅助问答系统 is opened here so that the
+pragmas that make the schema constraints real are set in one place:
 
 * ``foreign_keys = ON`` — without it, every composite foreign key in
   ``0001_schema_v1.sql`` is decoration (ADR-002 invariant I2).
@@ -27,7 +27,8 @@ PRAGMAS = (
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
-    """Open a connection with the Indexa pragmas applied.
+    """Open a connection with the 临床医学知识智能检索与辅助问答系统 pragmas
+    applied.
 
     ``path`` may be ``":memory:"`` for tests and for short-lived tooling.
     """

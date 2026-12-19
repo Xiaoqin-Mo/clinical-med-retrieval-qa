@@ -1,11 +1,11 @@
 [project]
 name = "indexa-eval"
 version = "0.0.0"
-description = "The Indexa evaluation harness (ADR-011)."
+description = "临床医学知识智能检索与辅助问答系统评测工具（ADR-011）。"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "Apache-2.0"
-authors = [{ name = "Indexa contributors" }]
+authors = [{ name = "临床医学知识智能检索与辅助问答系统贡献者" }]
 # Standard library only. The harness may import the product; the product must
 # never import the harness (ADR-011 §6.2), so this package is not a dependency of
 # `indexa` and is excluded from the sidecar.

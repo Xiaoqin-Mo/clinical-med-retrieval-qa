@@ -1,7 +1,7 @@
 [package]
 name = "indexa-desktop"
 version = "0.0.0"
-description = "The Indexa desktop shell (ADR-001)."
+description = "临床医学知识智能检索与辅助问答系统桌面外壳（ADR-001）。"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.85"

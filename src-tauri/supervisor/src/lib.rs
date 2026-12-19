@@ -1,4 +1,4 @@
-//! Launches and supervises the Indexa Python core.
+//! Launches and supervises the 临床医学知识智能检索与辅助问答系统 Python core.
 //!
 //! ADR-001 puts every product invariant in one Python core and limits Rust to the
 //! shell, the process, and the operating system. ADR-015 fixes how the two talk:

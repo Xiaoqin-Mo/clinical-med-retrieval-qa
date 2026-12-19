@@ -1,7 +1,7 @@
 [package]
 name = "indexa-supervisor"
 version = "0.1.0"
-description = "Launches and supervises the Indexa Python core (ADR-001, ADR-015)."
+description = "启动并监督临床医学知识智能检索与辅助问答系统的 Python 核心（ADR-001、ADR-015）。"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

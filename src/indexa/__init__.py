@@ -1,3 +1,3 @@
-"""Indexa — a local-first AI knowledge workspace."""
+"""临床医学知识智能检索与辅助问答系统 — 本地优先的 AI 知识工作台。"""
 
 __version__ = "0.0.0"

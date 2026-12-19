@@ -1,14 +1,11 @@
-"""Metric definitions (ADR-011 §2).
+"""指标定义（ADR-011 §2）。
 
-Every function here is pure: it takes gold data and a run's output and returns a
-number. Nothing in this module reads a file, calls a model, or knows what the rest
-of Indexa looks like, which is what makes the definitions testable against
-hand-computed fixtures.
+这里的每个函数都是纯函数：接收金标准数据与一次运行的输出并返回一个数字。本模块不
+读取文件、不调用模型，也不知道临床医学知识智能检索与辅助问答系统其余部分的样子——
+这正是这些定义可以用手工计算的夹具进行测试的原因。
 
-A metric returns ``None`` when it is undefined for the input — a query with no
-gold spans, an answer with no factual sentences. Aggregation skips those rather
-than scoring them as zero, so a suite cannot be improved by producing fewer
-scoreable items.
+当指标对输入未定义时返回 ``None``——例如没有金标准 span 的查询、没有事实性句子的
+回答。聚合会跳过这些项，而不是按零计分，因此不能通过减少可评分项来“改进”套件。
 """
 
 from __future__ import annotations
