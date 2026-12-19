@@ -135,4 +135,4 @@ def test_the_server_serves_no_html_and_no_schema(api: TestClient, auth: dict[str
 def test_the_document_is_valid_json_on_disk() -> None:
     document = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
 
-    assert document["info"]["title"] == "Indexa API"
+    assert document["info"]["title"] == "临床医学知识智能检索与辅助问答系统 API"

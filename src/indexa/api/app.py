@@ -38,35 +38,33 @@ class _ApiApplication(FastAPI):
 
 
 DESCRIPTION = f"""
-The local API of Indexa {__version__}.
+临床医学知识智能检索与辅助问答系统 {__version__} 的本地 API。
 
-It is consumed by the Tauri shell, which calls it on behalf of the renderer; the
-renderer itself never holds the launch token and never talks to this socket.
+它由 Tauri 外壳调用，外壳代表渲染器发起请求；渲染器本身从不持有启动令牌，也从不
+直接与该套接字通信。
 
-**Authentication.** Every request needs `Authorization: Bearer <token>`, where the
-token is generated per launch by the shell and passed in `INDEXA_API_TOKEN`.
+**认证。** 每个请求都需要 `Authorization: Bearer <token>`，其中令牌由外壳在每次启动
+时生成，并通过 `INDEXA_API_TOKEN` 传入。
 
-**Errors.** Every error is an RFC 9457 problem document served as
-`application/problem+json`. Branch on the `type` member, for example
-`urn:indexa:problem:knowledge-base-not-found`.
+**错误。** 每个错误都是 RFC 9457 problem 文档，以 `application/problem+json` 提供。
+请根据 `type` 成员分支，例如 `urn:indexa:problem:knowledge-base-not-found`。
 
-**Scope.** Every path below `/v1/knowledge-bases/{{kb_id}}` reads only that
-Knowledge Base. An id that is absent and an id that belongs elsewhere are
-indistinguishable: both are the same 404 (ADR-002).
+**作用域。** `/v1/knowledge-bases/{{kb_id}}` 下的每个路径只读取该知识库。不存在的 id
+与属于其他位置（另一个知识库）的 id 不可区分：两者是相同的 404（ADR-002）。
 
-**Versioning.** Within `/v1` the contract changes additively only. Removing a
-field, changing a type, or changing what an operation means requires `/v2`.
+**版本管理。** 在 `/v1` 内契约只能增量变化。删除字段、改变类型或改变操作含义需要
+`/v2`。
 """
 
 TAGS = [
-    {"name": "service", "description": "Readiness and build information."},
-    {"name": "knowledge-bases", "description": "The Knowledge Bases on this installation."},
-    {"name": "sources", "description": "Files and locations a Knowledge Base knows about."},
-    {"name": "documents", "description": "Documents produced from a Source."},
-    {"name": "imports", "description": "Import a file or folder and rescan it."},
+    {"name": "service", "description": "就绪状态与构建信息。"},
+    {"name": "knowledge-bases", "description": "本安装实例中的知识库。"},
+    {"name": "sources", "description": "知识库已知的文件与位置。"},
+    {"name": "documents", "description": "由 Source 产生的文档。"},
+    {"name": "imports", "description": "导入文件或文件夹并重新扫描。"},
     {
         "name": "evidence",
-        "description": "Resolve a citation anchor to the text it names.",
+        "description": "把引用锚点解析为它所指向的文本。",
     },
 ]
 
@@ -87,7 +85,7 @@ def create_app(config: ApiConfig, *, on_ready: Callable[[], None] | None = None)
         yield
 
     app = _ApiApplication(
-        title="Indexa API",
+        title="临床医学知识智能检索与辅助问答系统 API",
         version=API_VERSION,
         description=DESCRIPTION,
         openapi_tags=TAGS,
@@ -98,7 +96,7 @@ def create_app(config: ApiConfig, *, on_ready: Callable[[], None] | None = None)
         servers=[
             {
                 "url": "http://127.0.0.1:{port}",
-                "description": "The loopback port assigned at launch and reported on stdout.",
+                "description": "启动时分配并在 stdout 上报告的本地回环端口。",
                 "variables": {"port": {"default": "8765"}},
             }
         ],
